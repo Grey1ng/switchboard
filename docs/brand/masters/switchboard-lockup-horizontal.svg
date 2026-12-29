@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 256" width="960" height="256" role="img" aria-labelledby="title">
+  <title id="title">Switchboard — Horizontal Lockup (Graphite)</title>
+  <g id="symbol">
+    <path fill="#18181B" d="M 60 24 H 180 L 140 64 H 76 A 12 12 0 0 0 64 76 V 140 L 24 180 V 60 A 36 36 0 0 1 60 24 Z"/>
+    <path fill="#18181B" d="M 164.6 66.0 A 18 18 0 0 1 190.0 91.4 L 91.4 190.0 A 18 18 0 0 1 66.0 164.6 Z"/>
+    <path fill="#18181B" d="M 196 232 H 76 L 116 192 H 180 A 12 12 0 0 0 192 180 V 116 L 232 76 V 196 A 36 36 0 0 1 196 232 Z"/>
+  </g>
+  <g id="wordmark">
+    <text x="292" y="164" fill="#18181B" font-family="'Figtree', 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="108" font-weight="600" letter-spacing="-2.5">Switchboard</text>
+  </g>
+</svg>

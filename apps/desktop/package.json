@@ -1,0 +1,22 @@
+{
+  "name": "@switchboard/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Switchboard 多 Agent 协同研发平台 Windows 桌面端",
+  "author": "Switchboard",
+  "main": "./dist/main/index.js",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-preload.mjs",
+    "stage": "node scripts/stage-server.mjs",
+    "dev": "pnpm run build && electron .",
+    "pack:dir": "electron-builder --config electron-builder.yml --win dir",
+    "pack:installer": "electron-builder --config electron-builder.yml --win nsis dir"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.2"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "switchboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows-native, local-first multi-agent coding orchestration workbench (ACP + MCP + Git Worktree + direct LLM API agents)",
+  "license": "MIT",
+  "repository": "https://github.com/Grey1ng/switchboard.git",
+  "homepage": "https://github.com/Grey1ng/switchboard",
+  "bugs": "https://github.com/Grey1ng/switchboard/issues",
+  "type": "module",
+  "packageManager": "pnpm@11.21.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "pnpm -r build",
+    "dev:server": "pnpm --filter @switchboard/server start",
+    "dev:web": "pnpm --filter @switchboard/web dev",
+    "dev:desktop": "pnpm --filter @switchboard/desktop run dev",
+    "build:desktop": "pnpm -r build && pnpm --filter @switchboard/desktop run stage && pnpm --filter @switchboard/desktop run pack:installer",
+    "build:desktop:dir": "pnpm -r build && pnpm --filter @switchboard/desktop run stage && pnpm --filter @switchboard/desktop run pack:dir",
+    "build:desktop:installer": "pnpm -r build && pnpm --filter @switchboard/desktop run stage && pnpm --filter @switchboard/desktop run pack:installer",
+    "test:web": "vitest run packages/client-runtime apps/web",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "playwright-core": "^1.66.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

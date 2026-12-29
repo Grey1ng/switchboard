@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Switchboard — Desktop App Icon</title>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="#18181B"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="52.5" fill="none" stroke="#2E2E35" stroke-width="3"/>
+  <g id="symbol" transform="translate(46 46) scale(0.640625)">
+    <path fill="#ECECF0" d="M 60 24 H 178 L 140 62 H 74 A 12 12 0 0 0 62 74 V 140 L 24 178 V 60 A 36 36 0 0 1 60 24 Z"/>
+    <path fill="#ECECF0" d="M 165.0 67.0 A 17 17 0 0 1 189.0 91.0 L 91.0 189.0 A 17 17 0 0 1 67.0 165.0 Z"/>
+    <path fill="#ECECF0" d="M 196 232 H 78 L 116 194 H 182 A 12 12 0 0 0 194 182 V 116 L 232 78 V 196 A 36 36 0 0 1 196 232 Z"/>
+  </g>
+</svg>

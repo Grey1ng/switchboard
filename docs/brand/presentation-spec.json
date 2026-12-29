@@ -1,0 +1,43 @@
+{
+  "brand": "Switchboard",
+  "tagline": "Multi-Agent Collaborative Engineering Workbench",
+  "brief": "Local-first Windows desktop workbench where a Coordinator Agent plans, dispatches, verifies, reviews and merges across isolated CLI agents — paired with Alma Graphite / Alabaster minimal UI.",
+  "adjectives": [
+    "Precision",
+    "Restrained",
+    "Order",
+    "Engineered"
+  ],
+  "criteria": "Distinct from AI sparkles & purple gradients; razor-sharp at 16 px tray/favicon and 256 px Windows desktop tile; works natively in monochrome graphite & alabaster.",
+  "industry": "software",
+  "nav": [
+    "Workbench",
+    "Engines",
+    "Docs"
+  ],
+  "brand_color": "#18181B",
+  "greyscale": false,
+  "designer": "Switchboard Brand Kit (logo-design)",
+  "round": 2,
+  "concepts": [
+    {
+      "name": "Relay Gate",
+      "symbol": "masters/switchboard-symbol.svg",
+      "symbol_on_tile": "masters/switchboard-symbol-reversed.svg",
+      "tile_color": "#18181B",
+      "lockup": "masters/switchboard-lockup-horizontal.svg",
+      "lockup_on_dark": "masters/switchboard-lockup-horizontal-reversed.svg",
+      "idea": "Two opposing 45° beveled gate frames interlocking around a suspended diagonal switching bar — a pure geometric emblem of precision task routing.",
+      "rationale": [
+        "100% pure geometric paths (0° / 45° / 90°, exact 180° symmetry), zero AI clichés",
+        "Dedicated irradiation-corrected reversed master & wide-gap 16 px tray/favicon cut",
+        "Native fit for Alma Graphite (#18181B) and Alabaster (#F4F4F6 / #FFFFFF) themes"
+      ]
+    }
+  ],
+  "recommendation": "Relay Gate — approved final mark for Switchboard desktop (.ico), system tray, web favicon and sidebar identity.",
+  "next_steps": [
+    "Integrate switchboard.ico, tray icons and currentColor sidebar mark into Electron desktop build",
+    "Convert lockup text to outlines before any commercial print reproduction"
+  ]
+}

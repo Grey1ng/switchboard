@@ -1,0 +1,39 @@
+appId: com.switchboard.desktop
+productName: Switchboard
+copyright: Copyright © 2026 Switchboard
+npmRebuild: false
+buildDependenciesFromSource: false
+asar: true
+directories:
+  output: release
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: .staged/node
+    to: node
+  - from: .staged/server
+    to: server
+  - from: .staged/web
+    to: web
+  - from: .staged/icons
+    to: icons
+win:
+  icon: .staged/icons/switchboard.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: dir
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Switchboard
+  installerIcon: .staged/icons/switchboard.ico
+  uninstallerIcon: .staged/icons/switchboard.ico
+  deleteAppDataOnUninstall: false

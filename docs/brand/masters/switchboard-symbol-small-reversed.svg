@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Switchboard — Relay Gate (Small-Size 16px Reversed Ivory)</title>
+  <g id="symbol">
+    <path fill="#ECECF0" d="M 52 16 H 174 L 136 54 H 66 A 12 12 0 0 0 54 66 V 136 L 16 174 V 52 A 36 36 0 0 1 52 16 Z"/>
+    <path fill="#ECECF0" d="M 167.8 63.8 A 17 17 0 0 1 192.2 88.2 L 88.2 192.2 A 17 17 0 0 1 63.8 167.8 Z"/>
+    <path fill="#ECECF0" d="M 204 240 H 82 L 120 202 H 190 A 12 12 0 0 0 202 190 V 120 L 240 82 V 204 A 36 36 0 0 1 204 240 Z"/>
+  </g>
+</svg>
