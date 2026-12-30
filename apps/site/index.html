@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        var theme = 'dark';
+        try {
+          if (localStorage.getItem('switchboard-site-theme') === 'light') theme = 'light';
+        } catch (e) {}
+        var root = document.documentElement;
+        root.dataset.theme = theme;
+        root.classList.toggle('light', theme === 'light');
+        root.classList.toggle('dark', theme === 'dark');
+      })();
+    </script>
+    <title>Switchboard — 一个总控，调度本机全部 AI 编程引擎</title>
+    <meta
+      name="description"
+      content="Switchboard 是本地优先、Windows 原生的多 Agent 协同研发桌面工作台：一个总控自动拆卡路由、Worktree 隔离执行、验证复审与合入。支持 11 家 CLI 与 13 类直连 LLM API，MIT 开源。"
+    />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+    <link rel="alternate icon" href="%BASE_URL%favicon.ico" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/entries/home.tsx"></script>
+  </body>
+</html>

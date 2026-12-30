@@ -19,6 +19,8 @@
     "build": "pnpm -r build",
     "dev:server": "pnpm --filter @switchboard/server start",
     "dev:web": "pnpm --filter @switchboard/web dev",
+    "dev:site": "pnpm --filter @switchboard/site dev",
+    "build:site": "pnpm --filter @switchboard/site build",
     "dev:desktop": "pnpm --filter @switchboard/desktop run dev",
     "build:desktop": "pnpm -r build && pnpm --filter @switchboard/desktop run stage && pnpm --filter @switchboard/desktop run pack:installer",
     "build:desktop:dir": "pnpm -r build && pnpm --filter @switchboard/desktop run stage && pnpm --filter @switchboard/desktop run pack:dir",

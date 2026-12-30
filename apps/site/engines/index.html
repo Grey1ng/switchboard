@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        var theme = 'dark';
+        try {
+          if (localStorage.getItem('switchboard-site-theme') === 'light') theme = 'light';
+        } catch (e) {}
+        var root = document.documentElement;
+        root.dataset.theme = theme;
+        root.classList.toggle('light', theme === 'light');
+        root.classList.toggle('dark', theme === 'dark');
+      })();
+    </script>
+    <title>引擎与安全 — Switchboard</title>
+    <meta
+      name="description"
+      content="Switchboard 支持 11 家内置 CLI（原生 ACP、双模自适应与客户端桥接）、自定义 ACP CLI 与 13 类直连 LLM API，基于 Windows DPAPI、Worktree 隔离与本地权限审批守住安全边界。"
+    />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+    <link rel="alternate icon" href="%BASE_URL%favicon.ico" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/entries/engines.tsx"></script>
+  </body>
+</html>

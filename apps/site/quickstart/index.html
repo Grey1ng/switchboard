@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        var theme = 'dark';
+        try {
+          if (localStorage.getItem('switchboard-site-theme') === 'light') theme = 'light';
+        } catch (e) {}
+        var root = document.documentElement;
+        root.dataset.theme = theme;
+        root.classList.toggle('light', theme === 'light');
+        root.classList.toggle('dark', theme === 'dark');
+      })();
+    </script>
+    <title>快速入门 — Switchboard</title>
+    <meta
+      name="description"
+      content="3 分钟上手 Switchboard：下载校验 Windows 客户端，通过零 CLI 直连 LLM API 或一键安装外部 CLI 接入引擎，创建协作策略并发起首轮多 Agent 协同研发。"
+    />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+    <link rel="alternate icon" href="%BASE_URL%favicon.ico" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/entries/quickstart.tsx"></script>
+  </body>
+</html>

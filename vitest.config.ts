@@ -13,6 +13,7 @@ export default defineConfig({
       '@switchboard/server': path.resolve(rootDir, 'apps/server/src/index.ts'),
       '@switchboard/client-runtime': path.resolve(rootDir, 'packages/client-runtime/src/index.ts'),
       '@': path.resolve(rootDir, 'apps/web/src'),
+      '@site': path.resolve(rootDir, 'apps/site/src'),
     },
   },
   test: {
