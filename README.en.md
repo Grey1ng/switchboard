@@ -15,11 +15,27 @@
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-24-339933.svg" alt="Node.js 24" /></a>
     <a href="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml"><img src="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   </p>
+
+  <p>
+    <a href="https://github.com/Grey1ng/switchboard/releases/latest"><strong>Download for Windows (v0.1.2)</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://grey1ng.github.io/switchboard/?lang=en">Official Website</a>
+    &nbsp;·&nbsp;
+    <a href="#quick-start">3-Minute Quick Start</a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/Grey1ng/switchboard/discussions">Discussions</a>
+  </p>
 </div>
 
 ---
 
 Switchboard is a local-first multi-agent coding orchestration platform that runs on your machine. You talk only to a **Coordinator** agent to state your goal; the Coordinator breaks work into task cards, picks execution engines and models based on task difficulty and coding leaderboards, dispatches tasks into isolated Git Worktrees, runs verification commands, and personally reviews and accepts results — with no manual copy-pasting across terminals and chat windows.
+
+<p align="center">
+  <img src="./docs/screenshots/demo.gif" alt="Switchboard 26-second live demo: goal decomposition, multi-engine dispatch, isolated Worktree verification, and autonomous coordinator review" width="100%" />
+  <br />
+  <sub>26-second live loop: state one goal → coordinator splits tasks across engines (Antigravity + Qoder CN) → approve plan → isolated Worktree verification → autonomous PASS reviews → merged & ready for final delivery</sub>
+</p>
 
 ## Why Switchboard
 
@@ -183,6 +199,7 @@ Open the **Quick connect URL** printed by Terminal 1 (e.g. `http://localhost:517
 
 ## Documentation & Community
 
+- Community Q&A & ideas: [GitHub Discussions](https://github.com/Grey1ng/switchboard/discussions)
 - Changelog: [CHANGELOG.md](./CHANGELOG.md)
 - Contributing guide: [CONTRIBUTING.md](./CONTRIBUTING.md)
 - Security policy and vulnerability reporting: [SECURITY.md](./SECURITY.md)

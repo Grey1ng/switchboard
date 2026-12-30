@@ -15,11 +15,27 @@
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-24-339933.svg" alt="Node.js 24" /></a>
     <a href="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml"><img src="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   </p>
+
+  <p>
+    <a href="https://github.com/Grey1ng/switchboard/releases/latest"><strong>下载 Windows 版（v0.1.2）</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://grey1ng.github.io/switchboard/">访问产品官网</a>
+    &nbsp;·&nbsp;
+    <a href="#快速入门">3 分钟快速入门</a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/Grey1ng/switchboard/discussions">社区讨论（Discussions）</a>
+  </p>
 </div>
 
 ---
 
 Switchboard 是一个运行在你本机的多 Agent 协同研发平台：你只与「总控」对话描述目标，总控自动拆解任务卡、按难度与模型编程榜挑选执行引擎和模型、派发任务到隔离的 Git Worktree、驱动验证命令并亲自审查验收，全程无需你在多个终端与聊天窗口之间复制粘贴。
+
+<p align="center">
+  <img src="./docs/screenshots/demo.gif" alt="Switchboard 26 秒实机演示：输入目标、总控拆卡选派、隔离 Worktree 验证与总控自动复审合入" width="100%" />
+  <br />
+  <sub>26 秒实机闭环演示：输入目标 → 总控拆卡并跨引擎选派（Antigravity + Qoder CN）→ 批准派发 → 隔离 Worktree 验证 → 总控自动复审 PASS → 双卡合入待终审</sub>
+</p>
 
 ## 为什么需要 Switchboard
 
@@ -182,6 +198,7 @@ pnpm dev:web
 
 ## 文档与社区
 
+- 社区讨论与问答：[GitHub Discussions](https://github.com/Grey1ng/switchboard/discussions)
 - 更新日志：[CHANGELOG.md](./CHANGELOG.md)
 - 贡献指南：[CONTRIBUTING.md](./CONTRIBUTING.md)
 - 安全策略与漏洞报告：[SECURITY.md](./SECURITY.md)

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { runGit } from '../git/git-exec.js';
+import { normalizeRepoKey, runGit } from '../git/git-exec.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,8 +41,7 @@ function escapePsSingleQuoted(value: string): string {
 }
 
 function normalizePathForCompare(p: string): string {
-  const resolved = path.resolve(p).replace(/[\\/]+$/u, '');
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  return normalizeRepoKey(p);
 }
 
 /**

@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import type { Checkpoint, MergeLocalStrategy, TaskStatus } from '@switchboard/contracts';
 import type { CheckpointStore } from './checkpoint-store.js';
 import {
+  normalizeRepoKey,
   repoShort4,
   runGit,
   sanitizeAsciiSegment,
@@ -696,11 +697,11 @@ export class WorktreeManager {
 
   private async isRegisteredWorktree(repoPath: string, worktreePath: string): Promise<boolean> {
     const res = await runGit(['worktree', 'list', '--porcelain'], { cwd: repoPath });
-    const normalizedTarget = path.resolve(worktreePath).toLowerCase();
+    const normalizedTarget = normalizeRepoKey(worktreePath);
     for (const line of res.stdout.split(/\r?\n/u)) {
       if (line.startsWith('worktree ')) {
         const p = line.slice('worktree '.length).trim();
-        if (path.resolve(p).toLowerCase() === normalizedTarget) {
+        if (normalizeRepoKey(p) === normalizedTarget) {
           return true;
         }
       }

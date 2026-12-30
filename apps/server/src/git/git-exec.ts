@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 
 export const GIT_UTF8_ARGS = ['-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=utf-8'] as const;
@@ -29,9 +30,25 @@ export class GitCommandError extends Error {
 
 const repoLocks = new Map<string, Promise<unknown>>();
 
+function resolveNativeRealPath(targetPath: string): string {
+  let cursor = path.resolve(targetPath);
+  const missing: string[] = [];
+  while (true) {
+    try {
+      const realBase = fs.realpathSync.native(cursor);
+      return missing.length > 0 ? path.join(realBase, ...missing.reverse()) : realBase;
+    } catch {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) return path.resolve(targetPath);
+      missing.push(path.basename(cursor));
+      cursor = parent;
+    }
+  }
+}
+
 export function normalizeRepoKey(repoPath: string): string {
-  const resolved = path.resolve(repoPath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  const canonical = resolveNativeRealPath(repoPath).replace(/[\\/]+$/u, '');
+  return process.platform === 'win32' ? canonical.toLowerCase() : canonical;
 }
 
 export function withRepoLock<T>(repoPath: string, fn: () => Promise<T>): Promise<T> {
