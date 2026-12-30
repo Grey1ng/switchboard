@@ -902,6 +902,7 @@ export async function createSwitchboardServer(
       drainOutbox: () => void outboxRunner.drain(),
       getProviderHealth: getProvidersHealth,
       getProviderCatalog: () => providerCatalogService.getCatalog(),
+      getCachedProviderCatalog: () => providerCatalogService.getCachedCatalogSync(),
       onCleanupRunTerminals: async (runId) => {
         const terminals = terminalManager.listSessions().filter((t) => t.runId === runId);
         await Promise.all(terminals.map((t) => terminalManager.closeSession(t.id).catch(() => false)));
@@ -2602,6 +2603,7 @@ export async function createSwitchboardServer(
           sendJson(res, 404, { ok: false, error: `Run not found: ${runId}` });
           return;
         }
+        await providerCatalogService.warmDiskCache();
         const meta = runtime
           ? runtime.getCoordinatorMeta(runId)
           : {
@@ -2609,6 +2611,9 @@ export async function createSwitchboardServer(
               sessionActive: false,
               commands: BUILTIN_COORDINATOR_COMMANDS.map((c) => ({ ...c })),
             };
+        if (runtime) {
+          void runtime.ensureCoordinatorCommandsLoaded(runId).catch(() => undefined);
+        }
         sendJson(res, 200, { ok: true, ...meta });
         return;
       }

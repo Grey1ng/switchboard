@@ -103,6 +103,11 @@ export const BUILTIN_COORDINATOR_COMMANDS: AcpSlashCommand[] = [
   },
 ];
 
+function normalizeRepoScope(repoPath: string): string {
+  const resolved = path.resolve(repoPath).replace(/[\\/]+$/u, '');
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
 export interface ManagedAgentSession {
   id: string;
   role: AgentRole;
@@ -191,6 +196,7 @@ export interface AcpSessionRuntimeOptions {
   headlessTempDir?: string;
   getProviderHealth?: () => Promise<ProviderHealth[]>;
   getProviderCatalog?: () => Promise<ProviderCatalogEntry[]>;
+  getCachedProviderCatalog?: () => ProviderCatalogEntry[] | null;
   requestTimeoutMs?: number;
   verifyCommandTimeoutMs?: number;
   silentTimeoutOverrideMs?: number;
@@ -311,6 +317,8 @@ export class AcpSessionRuntime {
   private readonly workerQueues = new Map<string, Promise<unknown>>();
   private readonly activeTurnByRun = new Map<string, ActiveCoordinatorTurn>();
   private readonly commandsByRun = new Map<string, AcpSlashCommand[]>();
+  private readonly commandsByProviderRepo = new Map<string, AcpSlashCommand[]>();
+  private readonly inFlightCommandProbes = new Map<string, Promise<void>>();
   private readonly usageByRun = new Map<string, CoordinatorUsage>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
   private readonly lastVerifyResultByTask = new Map<string, VerificationResultRecord>();
@@ -1317,6 +1325,12 @@ export class AcpSessionRuntime {
       if (session.role === 'COORDINATOR') {
         if (update.kind === 'commands_updated') {
           this.commandsByRun.set(session.runId, update.commands);
+          const project = this.getEffectiveProject(
+            this.options.sink.getSnapshot(),
+            session.projectId,
+          );
+          const scopeKey = `${session.providerId}::${normalizeRepoScope(project?.repoPath ?? session.cwd)}`;
+          this.commandsByProviderRepo.set(scopeKey, update.commands);
         } else if (update.kind === 'usage_updated') {
           this.usageByRun.set(session.runId, {
             used: update.used,
@@ -2488,7 +2502,7 @@ export class AcpSessionRuntime {
       seenNames.add(key);
       commands.push({ ...cmd });
     }
-    for (const cmd of this.commandsByRun.get(runId) ?? []) {
+    for (const cmd of this.resolveCoordinatorAcpCommands(runId) ?? []) {
       const key = cmd.name.replace(/^\/+/, '').toLowerCase();
       if (!key || seenNames.has(key)) continue;
       seenNames.add(key);
@@ -2502,6 +2516,167 @@ export class AcpSessionRuntime {
       commands,
       ...(usage ? { usage } : {}),
     };
+  }
+
+  private resolveCoordinatorAcpCommands(runId: string): AcpSlashCommand[] | undefined {
+    const byRun = this.commandsByRun.get(runId);
+    if (byRun !== undefined) return byRun;
+    const snapshot = this.options.sink.getSnapshot();
+    const run = snapshot.runs[runId];
+    if (!run) return undefined;
+    const project = this.getEffectiveProject(snapshot, run.projectId);
+    if (!project) return undefined;
+    const providerId =
+      project.coordinatorProvider ?? project.roleBindings.COORDINATOR?.providerId ?? 'agy';
+    const scopeKey = `${providerId}::${normalizeRepoScope(project.repoPath)}`;
+    const byRepo = this.commandsByProviderRepo.get(scopeKey);
+    if (byRepo !== undefined) return byRepo;
+    const catalog = this.options.getCachedProviderCatalog?.();
+    return catalog?.find((entry) => entry.providerId === providerId)?.commands;
+  }
+
+  async ensureCoordinatorCommandsLoaded(runId: string): Promise<void> {
+    if (this.disposed || this.commandsByRun.has(runId)) return;
+    const snapshot = this.options.sink.getSnapshot();
+    const run = snapshot.runs[runId];
+    if (!run) return;
+    const project = this.getEffectiveProject(snapshot, run.projectId);
+    if (!project) return;
+
+    const binding = project.roleBindings.COORDINATOR;
+    const providerId = project.coordinatorProvider ?? binding?.providerId ?? 'agy';
+    const scopeKey = `${providerId}::${normalizeRepoScope(project.repoPath)}`;
+    if (this.commandsByProviderRepo.has(scopeKey)) return;
+    if (isApiProviderId(providerId) || providerId === 'trae') return;
+    const cachedEntry = this.options
+      .getCachedProviderCatalog?.()
+      ?.find((entry) => entry.providerId === providerId);
+    if (
+      cachedEntry?.runtimeKind === 'headless-cli' ||
+      cachedEntry?.runtimeKind === 'client-bridge' ||
+      cachedEntry?.runtimeKind === 'api-agent'
+    ) {
+      return;
+    }
+
+    const existingProbe = this.inFlightCommandProbes.get(scopeKey);
+    if (existingProbe) return existingProbe;
+
+    const model = run.coordinatorModel ?? project.coordinatorModel ?? binding?.model;
+    const effort = run.coordinatorEffort ?? project.coordinatorEffort ?? binding?.effort;
+    const probePromise = Promise.resolve().then(async () => {
+      let client: AcpClient | undefined;
+      let timer: NodeJS.Timeout | undefined;
+      let unsubscribe: (() => void) | undefined;
+      try {
+        const spawnSpec = this.options.resolveSpawn
+          ? this.options.resolveSpawn({
+              role: 'COORDINATOR',
+              providerId,
+              ...(model ? { model } : {}),
+              ...(effort ? { effort } : {}),
+            })
+          : this.defaultSpawn(providerId, model, effort);
+        const unwrapped = unwrapWindowsCmdShim(spawnSpec.command, spawnSpec.args ?? []);
+        client = this.clientFactory({
+          command: unwrapped.command,
+          args: unwrapped.args,
+          cwd: project.repoPath,
+          env: spawnSpec.env as NodeJS.ProcessEnv | undefined,
+          requestTimeoutMs: this.options.requestTimeoutMs ?? 30_000,
+          clientInfo: { name: 'switchboard-command-probe', version: '0.1.0' },
+        });
+        const probeClient = client;
+        this.inFlightClients.add(probeClient);
+
+        let commands: AcpSlashCommand[] | undefined;
+        let resolveReceived!: () => void;
+        const received = new Promise<void>((resolve) => {
+          resolveReceived = resolve;
+        });
+        unsubscribe = probeClient.onUpdate((update) => {
+          if (update.kind === 'commands_updated' && commands === undefined) {
+            commands = update.commands;
+            resolveReceived();
+          }
+        });
+
+        await probeClient.start();
+        if (this.disposed) return;
+        await probeClient.initialize();
+        await probeClient.newSession({ cwd: project.repoPath, mcpServers: [] });
+        if (commands === undefined) {
+          await Promise.race([
+            received,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 600);
+            }),
+          ]);
+        }
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        if (commands !== undefined && !this.disposed) {
+          this.commandsByProviderRepo.set(scopeKey, commands);
+          this.broadcastProbeCommands(providerId, project.repoPath, commands);
+        }
+      } catch {
+        // Best-effort read-only command probe; never affects coordinator sessions.
+      } finally {
+        if (timer) clearTimeout(timer);
+        unsubscribe?.();
+        if (client) {
+          await client.dispose().catch(() => undefined);
+          this.inFlightClients.delete(client);
+        }
+      }
+    }).catch(() => undefined);
+
+    this.inFlightCommandProbes.set(scopeKey, probePromise);
+    try {
+      await probePromise;
+    } finally {
+      if (this.inFlightCommandProbes.get(scopeKey) === probePromise) {
+        this.inFlightCommandProbes.delete(scopeKey);
+      }
+    }
+  }
+
+  private broadcastProbeCommands(
+    providerId: CliProviderId,
+    repoPath: string,
+    commands: AcpSlashCommand[],
+  ): void {
+    const snapshot = this.options.sink.getSnapshot();
+    const targetScope = normalizeRepoScope(repoPath);
+    const update: AcpNormalizedUpdate = {
+      sessionId: `command-probe-${crypto.randomUUID()}`,
+      kind: 'commands_updated',
+      commands,
+      timestamp: new Date().toISOString(),
+    };
+    for (const target of Object.values(snapshot.runs)) {
+      if (target.status === 'MERGED' || target.status === 'DONE') continue;
+      if (this.commandsByRun.has(target.id)) continue;
+      const targetProject = this.getEffectiveProject(snapshot, target.projectId);
+      if (!targetProject) continue;
+      const targetProvider =
+        targetProject.coordinatorProvider ??
+        targetProject.roleBindings.COORDINATOR?.providerId ??
+        'agy';
+      if (targetProvider !== providerId) continue;
+      if (normalizeRepoScope(targetProject.repoPath) !== targetScope) continue;
+      this.options.broadcastEvent({
+        seq: Math.max(1, snapshot.latestSeq),
+        id: crypto.randomUUID(),
+        timestamp: update.timestamp,
+        projectId: target.projectId,
+        runId: target.id,
+        type: 'agent.streamUpdate',
+        payload: { update },
+      });
+    }
   }
 
   private getLatestReviewCycle(taskId: string): ReviewCycle | undefined {
@@ -3865,6 +4040,8 @@ export class AcpSessionRuntime {
     this.workerQueues.clear();
     this.activeTurnByRun.clear();
     this.commandsByRun.clear();
+    this.commandsByProviderRepo.clear();
+    this.inFlightCommandProbes.clear();
     this.usageByRun.clear();
     this.pendingPermissions.clear();
     this.lastVerifyResultByTask.clear();

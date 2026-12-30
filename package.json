@@ -1,6 +1,6 @@
 {
   "name": "switchboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Windows-native, local-first multi-agent coding orchestration workbench (ACP + MCP + Git Worktree + direct LLM API agents)",
   "license": "MIT",

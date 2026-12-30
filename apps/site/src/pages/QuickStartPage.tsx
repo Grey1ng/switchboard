@@ -67,7 +67,7 @@ function QuickStartContent() {
               <div className="flex min-w-0 flex-col gap-3">
                 <CopyCodeBlock
                   code={RELEASE.installer.sha256}
-                  label="SHA-256 · Switchboard.Setup.0.1.0.exe"
+                  label={`SHA-256 · ${RELEASE.installer.fileName}`}
                   wrap
                 />
                 <CopyCodeBlock code={installerCmd} label="PowerShell · Setup.exe" />
@@ -75,7 +75,7 @@ function QuickStartContent() {
               <div className="flex min-w-0 flex-col gap-3">
                 <CopyCodeBlock
                   code={RELEASE.portable.sha256}
-                  label="SHA-256 · Switchboard-0.1.0-win-x64-portable.zip"
+                  label={`SHA-256 · ${RELEASE.portable.fileName}`}
                   wrap
                 />
                 <CopyCodeBlock code={portableCmd} label="PowerShell · Portable.zip" />

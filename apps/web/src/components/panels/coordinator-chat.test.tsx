@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,7 +13,9 @@ import type { ProjectFileEntry, SwitchboardClientRuntime } from '@switchboard/cl
 import { ChatMarkdown } from '@/components/ChatMarkdown';
 import { CoordinatorPanel } from '@/components/panels/CoordinatorPanel';
 import { TaskExecutionPanel } from '@/components/panels/TaskExecutionPanel';
+import { WorkspaceContext } from '@/state/workspace';
 import {
+  buildWorkspaceValue,
   makeProject,
   makeProviderCatalog,
   makeRun,
@@ -845,6 +848,113 @@ describe('Composer 流式停止、斜杠命令与文件引用补全', () => {
     await waitFor(() => expect(resetCoordinatorSession).toHaveBeenCalledWith('r1'));
     expect(notify).toHaveBeenCalledWith('success', '总控会话已重置，开启全新上下文');
     expect(input.value).toBe('');
+  });
+
+  it('TASK-023: 新对话冷启动（turns 为空）经 getCoordinatorMeta 水合后键入 / 立即展示 CLI skills', async () => {
+    const user = userEvent.setup();
+    const snapshot = makeChatSnapshot({ coordinatorTurns: {} });
+    const cliSkill = {
+      name: 'grill',
+      description: '需求澄清 CLI 技能',
+      inputHint: '<主题>',
+      source: 'acp' as const,
+    };
+    let pushHydratedCommands: ((commands: typeof cliSkill[]) => void) | undefined;
+    const hydratedCommands = [cliSkill];
+
+    const getCoordinatorMeta = vi.fn(async (runId: string) => {
+      const response = {
+        ok: true,
+        runId,
+        sessionActive: false,
+        commands: [
+          { name: 'new', description: '重置总控会话', source: 'builtin' as const },
+          ...hydratedCommands,
+        ],
+      };
+      // Mirror SwitchboardClientRuntime.getCoordinatorMeta updating coordinatorCommands state.
+      setTimeout(() => pushHydratedCommands?.(hydratedCommands), 0);
+      return response;
+    });
+    const { runtime } = makeRuntime({ getCoordinatorMeta });
+
+    function ColdStartHarness() {
+      const [state, setState] = React.useState(() =>
+        makeRuntimeState(snapshot, { coordinatorCommands: {} }),
+      );
+      pushHydratedCommands = (commands) => {
+        setState((prev) => ({
+          ...prev,
+          coordinatorCommands: { ...prev.coordinatorCommands, r1: commands },
+        }));
+      };
+      const value = buildWorkspaceValue({
+        runtime,
+        state,
+        selectedProjectId: 'p1',
+        selectedRunId: 'r1',
+        selectedTaskId: null,
+      });
+      return (
+        <WorkspaceContext.Provider value={value}>
+          <CoordinatorPanel />
+        </WorkspaceContext.Provider>
+      );
+    }
+
+    render(<ColdStartHarness />);
+    await waitFor(() => expect(getCoordinatorMeta).toHaveBeenCalledWith('r1'));
+    await waitFor(() => expect(pushHydratedCommands).toBeDefined());
+
+    const input = screen.getByTestId('coordinator-input') as HTMLTextAreaElement;
+    await user.click(input);
+    await user.type(input, '/');
+
+    const menu = await screen.findByTestId('slash-command-menu');
+    expect(menu.textContent).toContain('grill');
+    const option = screen.getByTestId('slash-option-grill');
+    expect(option.textContent).toContain('需求澄清 CLI 技能');
+    expect(option.textContent).toContain('CLI');
+  });
+
+  it('TASK-023: 同一 runId 切换总控 CLI（coordinatorProvider 变更）时自动重新调用 getCoordinatorMeta', async () => {
+    const snapshot = makeChatSnapshot({ coordinatorTurns: {} });
+    const { runtime, getCoordinatorMeta } = makeRuntime();
+    const { value, rerender } = renderWithWorkspace(<CoordinatorPanel />, {
+      runtime,
+      state: makeRuntimeState(snapshot),
+      selectedProjectId: 'p1',
+      selectedRunId: 'r1',
+      selectedTaskId: null,
+    });
+
+    await waitFor(() => expect(getCoordinatorMeta).toHaveBeenCalledTimes(1));
+    expect(getCoordinatorMeta).toHaveBeenLastCalledWith('r1');
+
+    const nextSnapshot = makeChatSnapshot({
+      coordinatorTurns: {},
+      projects: {
+        p1: {
+          ...snapshot.projects.p1!,
+          coordinatorProvider: 'qoderclicn',
+        },
+      },
+    });
+    rerender(
+      <WorkspaceContext.Provider
+        value={{
+          ...value,
+          state: makeRuntimeState(nextSnapshot, {
+            coordinatorCommands: value.state.coordinatorCommands,
+          }),
+        }}
+      >
+        <CoordinatorPanel />
+      </WorkspaceContext.Provider>,
+    );
+
+    await waitFor(() => expect(getCoordinatorMeta).toHaveBeenCalledTimes(2));
+    expect(getCoordinatorMeta).toHaveBeenLastCalledWith('r1');
   });
 
   it('斜杠菜单展示 CLI 命令并回填，/effort medium 直接切换，无参数 /effort 打开面板聚焦滑块，无参数 /model 聚焦模型列表', async () => {

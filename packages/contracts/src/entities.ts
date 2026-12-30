@@ -515,6 +515,14 @@ export const ProviderModelOptionSchema = z.object({
 });
 export type ProviderModelOption = z.infer<typeof ProviderModelOptionSchema>;
 
+export const AcpSlashCommandSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  inputHint: z.string().optional(),
+  source: z.enum(['acp', 'builtin']).default('acp'),
+});
+export type AcpSlashCommand = z.infer<typeof AcpSlashCommandSchema>;
+
 export const ProviderCatalogEntrySchema = z.object({
   providerId: CliProviderIdSchema,
   displayName: z.string().min(1).optional(),
@@ -529,6 +537,7 @@ export const ProviderCatalogEntrySchema = z.object({
   models: z.array(ProviderModelOptionSchema).default([]),
   supportedEfforts: z.array(ReasoningEffortSchema).default([]),
   defaultEffort: ReasoningEffortSchema.optional(),
+  commands: z.array(AcpSlashCommandSchema).optional(),
   error: z.string().optional(),
   probedAt: IsoDateStringSchema,
 });
@@ -555,14 +564,6 @@ export const ExternalBridgeTaskSchema = z.object({
   updatedAt: IsoDateStringSchema,
 });
 export type ExternalBridgeTask = z.infer<typeof ExternalBridgeTaskSchema>;
-
-export const AcpSlashCommandSchema = z.object({
-  name: z.string().min(1),
-  description: z.string().optional(),
-  inputHint: z.string().optional(),
-  source: z.enum(['acp', 'builtin']).default('acp'),
-});
-export type AcpSlashCommand = z.infer<typeof AcpSlashCommandSchema>;
 
 export const CoordinatorUsageSchema = z.object({
   used: z.number().int().nonnegative(),

@@ -816,7 +816,7 @@ export function CoordinatorPanel() {
     Promise.resolve()
       .then(() => runtime.getCoordinatorMeta(runId))
       .catch(() => undefined);
-  }, [runtime, runId]);
+  }, [runtime, runId, coordinatorProvider]);
 
   const catalogEntry = findCatalogEntry(catalog, coordinatorProvider);
   const catalogModels = catalogEntry?.models ?? [];

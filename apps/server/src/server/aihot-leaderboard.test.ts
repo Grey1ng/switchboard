@@ -777,3 +777,106 @@ describe('CP-2.5 multi-engine catalog & credit parsing', () => {
     expect(hasPoisonedEmptyCatalog(entries)).toBe(false);
   });
 });
+
+describe('TASK-023 ProviderCatalogService slash commands persistence', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(async () => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
+
+  it('persists ACP-probed commands (agy and doubao) to disk and reloads them via warmDiskCache without probing', async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sb-catalog-cmd-'));
+    tempDirs.push(tempDir);
+    const cachePath = path.join(tempDir, 'provider-catalog.json');
+    const commands = [
+      { name: 'grill', description: '需求澄清技能', inputHint: '<需求>', source: 'acp' as const },
+      { name: 'review', description: '代码审查技能', source: 'acp' as const },
+    ];
+    const doubaoCommands = [
+      { name: 'doubao-skill', description: '豆包斜杠技能', source: 'acp' as const },
+    ];
+
+    const service1 = new ProviderCatalogService({
+      cachePath,
+      providerProber: async () => [
+        {
+          providerId: 'agy',
+          available: true,
+          executablePath: 'C:\\bin\\agy.exe',
+          acpSupported: true,
+          checkedAt: new Date().toISOString(),
+        },
+        {
+          providerId: 'doubao',
+          available: true,
+          executablePath: 'C:\\bin\\doubao.exe',
+          acpSupported: true,
+          runtimeKind: 'acp-cli',
+          checkedAt: new Date().toISOString(),
+        },
+      ],
+      acpCatalogProber: async (providerId) => ({
+        defaultModel: 'gemini-4-neon',
+        supportedEfforts: ['low', 'medium', 'high'],
+        models: [
+          {
+            id: 'gemini-4-neon',
+            name: 'Gemini Neon',
+            locked: false,
+            recommendedDefaultAllowed: true,
+          },
+        ],
+        commands: providerId === 'doubao' ? doubaoCommands : commands,
+      }),
+    });
+
+    const probed = await service1.getCatalog();
+    expect(probed.find((e) => e.providerId === 'agy')?.commands).toEqual(commands);
+    expect(probed.find((e) => e.providerId === 'doubao')?.commands).toEqual(doubaoCommands);
+    expect(service1.getCachedCatalogSync()).toBeTruthy();
+
+    const onDisk = JSON.parse(await fs.readFile(cachePath, 'utf8')) as {
+      providers: Array<{ providerId: string; commands?: Array<{ name: string }> }>;
+    };
+    expect(onDisk.providers.find((p) => p.providerId === 'agy')?.commands).toHaveLength(2);
+    expect(onDisk.providers.find((p) => p.providerId === 'doubao')?.commands).toHaveLength(1);
+
+    let restartProbes = 0;
+    const service2 = new ProviderCatalogService({
+      cachePath,
+      providerProber: async () => {
+        restartProbes += 1;
+        return [];
+      },
+    });
+    expect(service2.getCachedCatalogSync()).toBeNull();
+    const warmed = await service2.warmDiskCache();
+    expect(restartProbes).toBe(0);
+    expect(warmed?.find((e) => e.providerId === 'agy')?.commands).toEqual(commands);
+    expect(service2.getCachedCatalogSync()).toEqual(warmed);
+    // Second call returns in-memory cache immediately.
+    expect(await service2.warmDiskCache()).toBe(warmed);
+
+    // Legacy disk cache without `commands` still loads cleanly (not treated as poisoned).
+    const legacyProviders = onDisk.providers.map((p) => {
+      const rest: Record<string, unknown> = { ...(p as unknown as Record<string, unknown>) };
+      delete rest.commands;
+      return rest;
+    });
+    await fs.writeFile(
+      cachePath,
+      JSON.stringify({ savedAt: new Date().toISOString(), providers: legacyProviders }),
+      'utf8',
+    );
+    const service3 = new ProviderCatalogService({ cachePath });
+    const legacyWarmed = await service3.warmDiskCache();
+    expect(legacyWarmed).not.toBeNull();
+    expect(legacyWarmed).toHaveLength(2);
+    expect(legacyWarmed?.every((e) => e.commands === undefined)).toBe(true);
+    expect(service3.getCachedCatalogSync()).toEqual(legacyWarmed);
+  });
+});

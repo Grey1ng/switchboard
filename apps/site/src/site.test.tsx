@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe('HomePage', () => {
-  it('renders hero title, real v0.1.0 download URLs, SHA-256 hashes and SmartScreen notice', () => {
+  it('renders hero title, real v0.1.1 download URLs, SHA-256 hashes and SmartScreen notice', () => {
     render(<HomePage />);
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
@@ -37,8 +37,8 @@ describe('HomePage', () => {
 
     const heroCta = screen.getByTestId('hero-download-installer') as HTMLAnchorElement;
     expect(heroCta.getAttribute('href')).toBe(RELEASE.installer.url);
-    expect(heroCta.getAttribute('href')).toContain('v0.1.0');
-    expect(heroCta.textContent).toContain('下载 Windows 安装包（v0.1.0）');
+    expect(heroCta.getAttribute('href')).toContain('v0.1.1');
+    expect(heroCta.textContent).toContain('下载 Windows 安装包（v0.1.1）');
 
     const installerLink = screen.getByTestId('download-installer') as HTMLAnchorElement;
     const portableLink = screen.getByTestId('download-portable') as HTMLAnchorElement;
@@ -48,10 +48,10 @@ describe('HomePage', () => {
     expect(screen.getByText(RELEASE.installer.sha256)).toBeTruthy();
     expect(screen.getByText(RELEASE.portable.sha256)).toBeTruthy();
     expect(RELEASE.installer.sha256).toBe(
-      '5b94e0ad341f4e039faf88b92e6af4deb9bfdda83e26ca310a6d9e131b8a8036',
+      '63b006bc21d39182b7b7a1ec39c78b06b2066770b5894e77de64b36a6a877266',
     );
     expect(RELEASE.portable.sha256).toBe(
-      'acb8de6a32db21ddc29ce0941adbc5c9499687303e3d44e3a9f7ff59991d5468',
+      'd2e141aa295e504284928387d1aba3653bc043b991d4aae6cee98879492f5c56',
     );
     expect(screen.getAllByText(/SmartScreen/).length).toBeGreaterThan(0);
   });

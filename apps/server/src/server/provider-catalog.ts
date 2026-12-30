@@ -7,6 +7,7 @@ import {
   ProviderCatalogEntrySchema,
   REASONING_EFFORTS,
   isCustomAcpProviderId,
+  type AcpSlashCommand,
   type AgentRuntimeKind,
   type ApiProviderPublicSummary,
   type CliProviderId,
@@ -559,6 +560,7 @@ export interface AcpCatalogProbeResult {
   defaultModel?: string;
   supportedEfforts: ReasoningEffort[];
   defaultEffort?: ReasoningEffort;
+  commands?: AcpSlashCommand[];
 }
 
 export interface DoubaoModelListParseResult {
@@ -584,12 +586,38 @@ async function probeSingleProviderViaAcp(
     clientInfo: { name: 'switchboard-catalog-probe', version: '0.1.0' },
   });
 
+  let commands: AcpSlashCommand[] | undefined;
+  let commandsTimer: NodeJS.Timeout | undefined;
+  let resolveCommands!: () => void;
+  const commandsReady = new Promise<void>((resolve) => {
+    resolveCommands = resolve;
+  });
+  const unsubscribe = client.onUpdate((update) => {
+    if (update.kind === 'commands_updated' && commands === undefined) {
+      commands = update.commands;
+      resolveCommands();
+    }
+  });
+
   try {
     await client.start();
     await client.initialize();
     const session = await client.newSession({ cwd, mcpServers: [] });
-    return parseAcpConfigOptions(providerId, session.configOptions, session.models);
+    if (commands === undefined) {
+      await Promise.race([
+        commandsReady,
+        new Promise<void>((resolve) => {
+          commandsTimer = setTimeout(resolve, 600);
+        }),
+      ]);
+    }
+    return {
+      ...parseAcpConfigOptions(providerId, session.configOptions, session.models),
+      ...(commands !== undefined ? { commands } : {}),
+    };
   } finally {
+    if (commandsTimer) clearTimeout(commandsTimer);
+    unsubscribe();
     await client.dispose().catch(() => undefined);
   }
 }
@@ -994,6 +1022,7 @@ export class ProviderCatalogService {
           models,
           supportedEfforts,
           ...(resolvedDefaultEffort ? { defaultEffort: resolvedDefaultEffort } : {}),
+          ...(acpResult.commands !== undefined ? { commands: acpResult.commands } : {}),
           probedAt,
         };
       }
@@ -1056,6 +1085,7 @@ export class ProviderCatalogService {
           models: acpRes.models,
           supportedEfforts: acpRes.supportedEfforts,
           ...(acpRes.defaultEffort ? { defaultEffort: acpRes.defaultEffort } : {}),
+          ...(acpRes.commands !== undefined ? { commands: acpRes.commands } : {}),
           probedAt,
         };
       }
@@ -1316,6 +1346,15 @@ export class ProviderCatalogService {
       }
     }
     return results;
+  }
+
+  getCachedCatalogSync(): ProviderCatalogEntry[] | null {
+    return this.cachedRaw;
+  }
+
+  async warmDiskCache(): Promise<ProviderCatalogEntry[] | null> {
+    if (this.cachedRaw) return this.cachedRaw;
+    return this.loadDiskCache();
   }
 
   async getCatalog(
