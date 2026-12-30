@@ -1,10 +1,14 @@
 import * as React from 'react';
-import type { ApprovalRequest, Project, Run, RunBranchDrift, TaskCard } from '@switchboard/contracts';
+import type { Project, Run, RunBranchDrift } from '@switchboard/contracts';
 import {
   Archive,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Ellipsis,
+  Folder,
   FolderGit2,
+  FolderOpen,
   GitPullRequest,
   History,
   LoaderCircle,
@@ -13,11 +17,9 @@ import {
   Plus,
   RefreshCw,
   Settings2,
-  ShieldAlert,
   SquareKanban,
   SquarePen,
   Trash2,
-  TriangleAlert,
   WifiOff,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -33,8 +35,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { BrandMark } from '@/components/BrandMark';
 import { ArchivedItemsDialog } from '@/components/ArchivedItemsDialog';
+import { DesktopUpdateCard } from '@/components/DesktopUpdateCard';
 import { isDesktopApp } from '@/lib/desktop-bridge';
-import { RUN_CONVERSATION_STATUS_LABELS } from '@/lib/labels';
 import {
   isActiveTask,
   listArchivedProjects,
@@ -45,56 +47,21 @@ import {
   listRunCheckpoints,
   listRuns,
 } from '@/lib/selectors';
+import {
+  DEFAULT_VISIBLE_RUNS_PER_PROJECT,
+  classifyRunForTree,
+  computeVisibleRunsForProject,
+  formatCompactRelativeTime,
+  readCollapsedProjectIds,
+  sortRunsForProject,
+  writeCollapsedProjectIds,
+  type RunTreeMeta,
+} from '@/lib/sidebar-tree';
 import { useWorkspace } from '@/state/workspace';
 import { cn } from '@/lib/utils';
 
 const MENU_ITEM_CLASS =
   'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0';
-
-type RunGroupKey = 'attention' | 'active' | 'history';
-
-const GROUP_ORDER: RunGroupKey[] = ['attention', 'active', 'history'];
-const GROUP_LABELS: Record<RunGroupKey, string> = {
-  attention: '需要你处理',
-  active: '进行中',
-  history: '已完成 / 历史',
-};
-
-interface RunGroupInfo {
-  group: RunGroupKey;
-  label: string;
-  tone: 'accent' | 'danger' | 'muted';
-}
-
-function classifyRun(
-  run: Run,
-  pendingApprovals: ApprovalRequest[],
-  escalatedTasks: TaskCard[],
-  tasks: TaskCard[],
-): RunGroupInfo {
-  const hasApproval = pendingApprovals.some((approval) => approval.runId === run.id);
-  const escalatedCount = escalatedTasks.filter((task) => task.runId === run.id).length;
-  if (escalatedCount > 0) {
-    return { group: 'attention', label: '需介入', tone: 'danger' };
-  }
-  if (hasApproval) {
-    return { group: 'attention', label: '待确认', tone: 'accent' };
-  }
-  if (run.status === 'READY_FOR_FINAL_REVIEW') {
-    return { group: 'attention', label: '待验收', tone: 'accent' };
-  }
-  if (run.status === 'ACTIVE') {
-    return { group: 'active', label: '进行中', tone: 'muted' };
-  }
-  if (run.status === 'PR_OPEN') {
-    return { group: 'history', label: 'PR 已开', tone: 'muted' };
-  }
-  return {
-    group: 'history',
-    label: RUN_CONVERSATION_STATUS_LABELS[run.status] ?? run.status,
-    tone: 'muted',
-  };
-}
 
 function useDismissOnOutside(open: boolean, onDismiss: () => void) {
   const ref = React.useRef<HTMLDivElement | null>(null);
@@ -118,23 +85,40 @@ function useDismissOnOutside(open: boolean, onDismiss: () => void) {
   return ref;
 }
 
-function ProjectPill({
+function ProjectTreeSection({
   project,
-  filterSelected,
-  onFilter,
-  onRequestDelete,
+  sortedRuns,
+  manuallyCollapsed,
+  nowMs,
+  metaByRunId,
+  onToggleCollapsed,
+  onSelectRun,
+  onRequestDeleteProject,
+  onRequestDeleteRun,
 }: {
   project: Project;
-  filterSelected: boolean;
-  onFilter: (projectId: string) => void;
-  onRequestDelete: (project: Project) => void;
+  sortedRuns: Run[];
+  manuallyCollapsed: boolean;
+  nowMs: number;
+  metaByRunId: Map<string, RunTreeMeta>;
+  onToggleCollapsed: (projectId: string, nextCollapsed: boolean) => void;
+  onSelectRun: (projectId: string, runId: string) => void;
+  onRequestDeleteProject: (project: Project) => void;
+  onRequestDeleteRun: (run: Run) => void;
 }) {
-  const { runtime, notify, selectedProjectId, openProjectConfigDialog } = useWorkspace();
+  const { runtime, notify, selectedProjectId, selectedRunId, openProjectConfigDialog, openNewRunDialog } =
+    useWorkspace();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [menuLeft, setMenuLeft] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
+  const [showAll, setShowAll] = React.useState(false);
   const closeMenu = React.useCallback(() => setMenuOpen(false), []);
   const menuRef = useDismissOnOutside(menuOpen, closeMenu);
+
+  const containsSelectedRun = selectedRunId
+    ? sortedRuns.some((item) => item.id === selectedRunId)
+    : false;
+  const isExpanded = !manuallyCollapsed || containsSelectedRun;
 
   const updateMenuPosition = () => {
     if (!menuRef.current) return;
@@ -170,113 +154,192 @@ function ProjectPill({
     }
   };
 
-  return (
-    <div
-      ref={menuRef}
-      className="group relative flex max-w-full items-center gap-0.5"
-      onContextMenu={(event) => {
-        event.preventDefault();
-        updateMenuPosition();
-        setMenuOpen(true);
-      }}
-    >
-      <button
-        type="button"
-        title={project.repoPath}
-        onClick={() => onFilter(project.id)}
-        data-testid={`fleet-project-${project.id}`}
-        data-selected={filterSelected ? 'true' : 'false'}
-        className={cn(
-          'inline-flex h-6 max-w-full items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          filterSelected
-            ? 'border-sidebar-border bg-sidebar-accent text-sidebar-accent-foreground shadow-xs'
-            : 'border-transparent text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
-        )}
-      >
-        <span className="truncate">{project.name}</span>
-      </button>
-      <button
-        type="button"
-        aria-label="项目操作"
-        title="项目操作"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        disabled={busy}
-        data-testid={`project-menu-button-${project.id}`}
-        onClick={toggleMenu}
-        className={cn(
-          'inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          filterSelected || selectedProjectId === project.id || menuOpen
-            ? 'opacity-100'
-            : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-        )}
-      >
-        <Ellipsis className="size-3.5" aria-hidden="true" />
-      </button>
+  const handleProjectRowClick = () => {
+    const nextCollapsed = isExpanded;
+    onToggleCollapsed(project.id, nextCollapsed);
+  };
 
-      {menuOpen && (
-        <div
-          role="menu"
-          data-testid={`project-action-menu-${project.id}`}
-          style={{ left: `${menuLeft}px` }}
-          className="absolute top-full z-50 mt-1 w-56 rounded-xl border border-border bg-popover p-1 shadow-lg"
+  const visible = computeVisibleRunsForProject(
+    sortedRuns,
+    showAll,
+    selectedRunId,
+    DEFAULT_VISIBLE_RUNS_PER_PROJECT,
+  );
+
+  return (
+    <div className="flex flex-col gap-0.5" data-testid={`project-section-${project.id}`}>
+      <div
+        ref={menuRef}
+        className={cn(
+          'group relative flex items-center rounded-lg transition-colors',
+          selectedProjectId === project.id
+            ? 'bg-sidebar-accent/60 text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
+        )}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          updateMenuPosition();
+          setMenuOpen(true);
+        }}
+      >
+        <button
+          type="button"
+          title={project.repoPath}
+          aria-expanded={isExpanded}
+          onClick={handleProjectRowClick}
+          data-testid={`fleet-project-${project.id}`}
+          data-selected={selectedProjectId === project.id ? 'true' : 'false'}
+          data-expanded={isExpanded ? 'true' : 'false'}
+          className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 text-left text-inherit transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
+          {isExpanded ? (
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
+          {isExpanded ? (
+            <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
+          <span className="min-w-0 flex-1 truncate text-xs font-medium">{project.name}</span>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
           <button
             type="button"
-            role="menuitem"
-            data-testid={`project-config-action-${project.id}`}
-            onClick={() => {
-              setMenuOpen(false);
-              openProjectConfigDialog(project.id);
-            }}
-            className={MENU_ITEM_CLASS}
+            aria-label="在该项目新建对话"
+            title="新建对话"
+            data-testid={`project-new-run-${project.id}`}
+            onClick={() => openNewRunDialog(project.id)}
+            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 focus-visible:outline-none group-hover:opacity-100 group-focus-within:opacity-100"
           >
-            <Settings2 aria-hidden="true" />
-            项目配置…
+            <Plus className="size-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
-            role="menuitem"
-            data-testid={`project-archive-action-${project.id}`}
-            onClick={() => void archive()}
-            className={MENU_ITEM_CLASS}
+            aria-label="项目操作"
+            title="项目操作"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            disabled={busy}
+            data-testid={`project-menu-button-${project.id}`}
+            onClick={toggleMenu}
+            className={cn(
+              'inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+            )}
           >
-            <Archive aria-hidden="true" />
-            归档项目
+            <Ellipsis className="size-3.5" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid={`project-delete-action-${project.id}`}
-            onClick={() => {
-              setMenuOpen(false);
-              onRequestDelete(project);
-            }}
-            className={cn(MENU_ITEM_CLASS, 'text-destructive')}
+        </div>
+
+        {menuOpen && (
+          <div
+            role="menu"
+            data-testid={`project-action-menu-${project.id}`}
+            style={{ left: `${menuLeft}px` }}
+            className="absolute top-full z-50 mt-1 w-56 rounded-xl border border-border bg-popover p-1 shadow-lg"
           >
-            <Trash2 aria-hidden="true" />
-            从 Switchboard 移除…
-          </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`project-config-action-${project.id}`}
+              onClick={() => {
+                setMenuOpen(false);
+                openProjectConfigDialog(project.id);
+              }}
+              className={MENU_ITEM_CLASS}
+            >
+              <Settings2 aria-hidden="true" />
+              项目配置…
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`project-archive-action-${project.id}`}
+              onClick={() => void archive()}
+              className={MENU_ITEM_CLASS}
+            >
+              <Archive aria-hidden="true" />
+              归档项目
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`project-delete-action-${project.id}`}
+              onClick={() => {
+                setMenuOpen(false);
+                onRequestDeleteProject(project);
+              }}
+              className={cn(MENU_ITEM_CLASS, 'text-destructive')}
+            >
+              <Trash2 aria-hidden="true" />
+              从 Switchboard 移除…
+            </button>
+          </div>
+        )}
+      </div>
+
+      {isExpanded && (
+        <div className="flex flex-col gap-0.5">
+          {sortedRuns.length === 0 ? (
+            <div
+              data-testid={`project-empty-runs-${project.id}`}
+              className="py-1 pr-2 pl-10 text-[11px] text-muted-foreground"
+            >
+              暂无对话，点击 + 新建
+            </div>
+          ) : (
+            <>
+              {visible.visible.map((item) => (
+                <RunTreeRow
+                  key={item.id}
+                  projectId={item.projectId}
+                  run={item}
+                  nowMs={nowMs}
+                  meta={metaByRunId.get(item.id)!}
+                  selected={item.id === selectedRunId}
+                  onSelectRun={onSelectRun}
+                  onRequestDelete={onRequestDeleteRun}
+                />
+              ))}
+              {(visible.hiddenCount > 0 ||
+                (sortedRuns.length > DEFAULT_VISIBLE_RUNS_PER_PROJECT &&
+                  (showAll || visible.autoExpandedForSelection))) && (
+                <div className="pl-5">
+                  <button
+                    type="button"
+                    data-testid={`project-show-more-${project.id}`}
+                    onClick={() => setShowAll((prev) => !prev)}
+                    className="flex h-7 w-full items-center rounded-lg pr-2.5 pl-8 text-left text-[11px] text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {visible.hiddenCount > 0 ? `再显示 ${visible.hiddenCount} 项` : '收起'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function RunRow({
+function RunTreeRow({
   projectId,
   run,
-  info,
+  nowMs,
+  meta,
   selected,
-  hasActiveTask,
   onSelectRun,
   onRequestDelete,
 }: {
   projectId: string;
   run: Run;
-  info: RunGroupInfo;
+  nowMs: number;
+  meta: RunTreeMeta;
   selected: boolean;
-  hasActiveTask: boolean;
   onSelectRun: (projectId: string, runId: string) => void;
   onRequestDelete: (run: Run) => void;
 }) {
@@ -309,70 +372,93 @@ function RunRow({
   return (
     <div
       ref={menuRef}
-      className="group relative flex items-center gap-1"
+      className="group relative flex items-center pl-5"
       onContextMenu={(event) => {
         event.preventDefault();
         setMenuOpen(true);
       }}
     >
+      {selected && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1.5 bottom-1.5 left-5 w-0.5 rounded-full bg-foreground"
+        />
+      )}
       <button
         type="button"
+        title={run.title}
         onClick={() => onSelectRun(projectId, run.id)}
         data-testid={`fleet-run-${run.id}`}
         data-selected={selected ? 'true' : 'false'}
-        data-group={info.group}
         className={cn(
-          'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg pr-12 pl-2.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           selected
-            ? 'border-sidebar-border bg-sidebar-accent text-sidebar-accent-foreground shadow-xs'
-            : 'border-transparent text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
+            ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
+            : meta.isHistory
+              ? 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground'
+              : 'text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
         )}
       >
-        {info.group === 'attention' ? (
-          <span
-            aria-hidden="true"
-            className={cn(
-              'size-1.5 shrink-0 rounded-full',
-              info.tone === 'danger' ? 'bg-destructive' : 'bg-accent-text',
-            )}
-          />
-        ) : info.group === 'active' && hasActiveTask ? (
-          <LoaderCircle className="size-3 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
-        ) : (
-          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-muted-foreground/40" />
-        )}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium">{run.title}</span>
+        <span className="flex w-3.5 shrink-0 items-center justify-center">
+          {meta.tone === 'danger' && (
+            <span
+              title={meta.tooltip}
+              data-testid={`run-status-indicator-${run.id}`}
+              className="size-1.5 rounded-full bg-destructive"
+            />
+          )}
+          {meta.tone === 'accent' && (
+            <span
+              title={meta.tooltip}
+              data-testid={`run-status-indicator-${run.id}`}
+              className="size-1.5 rounded-full bg-accent-text"
+            />
+          )}
+          {meta.tone === 'running' && (
+            <span
+              title={meta.tooltip}
+              data-testid={`run-status-indicator-${run.id}`}
+              className="inline-flex size-3 items-center justify-center"
+            >
+              <LoaderCircle className="size-3 animate-spin text-muted-foreground" aria-hidden="true" />
+            </span>
+          )}
+        </span>
+        <span className="min-w-0 flex-1 truncate">{run.title}</span>
+      </button>
+
+      <div className="pointer-events-none absolute right-2 flex h-6 w-10 items-center justify-end">
         <span
+          data-testid={`run-relative-time-${run.id}`}
           className={cn(
-            'shrink-0 text-[10px] whitespace-nowrap',
-            info.tone === 'danger'
-              ? 'text-destructive'
-              : info.tone === 'accent'
-                ? 'text-accent-text'
-                : 'text-muted-foreground',
+            'font-mono tabular-nums text-[11px] text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0',
+            menuOpen && 'opacity-0',
           )}
         >
-          {info.label}
+          {formatCompactRelativeTime(run.updatedAt, nowMs)}
         </span>
-      </button>
-      <button
-        type="button"
-        aria-label="对话操作"
-        title="对话操作"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        disabled={busy}
-        data-testid={`run-menu-button-${run.id}`}
-        onClick={() => setMenuOpen((open) => !open)}
-        className={cn(
-          'inline-flex size-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          selected || menuOpen
-            ? 'opacity-100'
-            : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-        )}
-      >
-        <Ellipsis className="size-3.5" aria-hidden="true" />
-      </button>
+        <button
+          type="button"
+          aria-label="对话操作"
+          title="对话操作"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          disabled={busy}
+          data-testid={`run-menu-button-${run.id}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            setMenuOpen((open) => !open);
+          }}
+          className={cn(
+            'pointer-events-auto absolute right-0 inline-flex size-5 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:opacity-100 focus-visible:outline-none',
+            menuOpen
+              ? 'opacity-100'
+              : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+          )}
+        >
+          <Ellipsis className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
 
       {menuOpen && (
         <div
@@ -409,7 +495,9 @@ function RunRow({
   );
 }
 
-export function FleetTree() {
+export function FleetTree({
+  footerSlot,
+}: { footerSlot?: React.ReactNode } = {}) {
   const {
     runtime,
     state,
@@ -429,7 +517,10 @@ export function FleetTree() {
     notify,
   } = useWorkspace();
 
-  const [filter, setFilter] = React.useState<'all' | string>('all');
+  const [collapsedProjectIds, setCollapsedProjectIds] = React.useState<Set<string>>(() =>
+    readCollapsedProjectIds(),
+  );
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [drift, setDrift] = React.useState<RunBranchDrift | null>(null);
   const [syncing, setSyncing] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
@@ -448,6 +539,11 @@ export function FleetTree() {
   const run = selectedRunId ? state.snapshot.runs[selectedRunId] : undefined;
   const runId = run?.id ?? null;
   const integrationBranch = run?.integrationBranch ?? null;
+
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // 切换 Run 时立即清空旧漂移状态，避免张冠李戴
   React.useEffect(() => {
@@ -538,21 +634,36 @@ export function FleetTree() {
     setView('fleet');
   };
 
-  React.useEffect(() => {
-    if (filter !== 'all' && !projects.some((project) => project.id === filter)) {
-      setFilter('all');
-    }
-  }, [filter, projects]);
+  const handleToggleProjectCollapsed = (projectId: string, nextCollapsed: boolean) => {
+    if (!nextCollapsed) setSelectedProjectId(projectId);
+    const next = new Set(collapsedProjectIds);
+    if (nextCollapsed) next.add(projectId);
+    else next.delete(projectId);
+    setCollapsedProjectIds(next);
+    writeCollapsedProjectIds(next);
+  };
 
-  const filteredRuns: Run[] =
-    filter === 'all'
-      ? Object.values(state.snapshot.runs)
-          .filter(
-            (item) =>
-              !item.archivedAt && !state.snapshot.projects[item.projectId]?.archivedAt,
-          )
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      : listRuns(state.snapshot, filter);
+  const metaByRunId = new Map<string, RunTreeMeta>();
+  for (const item of Object.values(state.snapshot.runs)) {
+    if (item.archivedAt) continue;
+    metaByRunId.set(
+      item.id,
+      classifyRunForTree(
+        item,
+        pendingApprovals,
+        escalatedTasks,
+        allTasks.some((task) => task.runId === item.id && isActiveTask(task)),
+      ),
+    );
+  }
+
+  const handleSidebarNewRun = () => {
+    if (projects.length === 0) {
+      openNewProjectDialog();
+      return;
+    }
+    openNewRunDialog(selectedProjectId ?? projects[0]?.id);
+  };
 
   const archivedCount =
     listArchivedProjects(state.snapshot).length + listArchivedRuns(state.snapshot).length;
@@ -595,21 +706,9 @@ export function FleetTree() {
     }
   };
 
-  const groupedRuns: Record<RunGroupKey, Array<{ run: Run; info: RunGroupInfo; hasActiveTask: boolean }>> = {
-    attention: [],
-    active: [],
-    history: [],
-  };
-  for (const item of filteredRuns) {
-    const info = classifyRun(item, pendingApprovals, escalatedTasks, allTasks);
-    const hasActiveTask = allTasks.some((task) => task.runId === item.id && isActiveTask(task));
-    groupedRuns[info.group].push({ run: item, info, hasActiveTask });
-  }
-
   const checkpointCount = listRunCheckpoints(state.snapshot, selectedRunId).length;
   const showDrift = Boolean(drift?.drifted && drift.behindCount > 0);
   const reconnecting = state.status === 'connecting' || state.status === 'reconnecting';
-  const selectedProjectForNewRun = selectedProjectId ?? projects[0]?.id;
   const desktop = isDesktopApp();
 
   return (
@@ -660,18 +759,24 @@ export function FleetTree() {
           >
             <PanelLeftClose aria-hidden="true" />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => openNewRunDialog(selectedProjectForNewRun)}
-            aria-label="开启新对话"
-            title="开启新对话"
-            data-testid="sidebar-new-run"
-            className={cn('size-7 text-muted-foreground', desktop && 'sb-no-drag')}
-          >
-            <SquarePen aria-hidden="true" />
-          </Button>
         </div>
+      </div>
+
+      <div className="shrink-0 px-3 pb-1.5">
+        <button
+          type="button"
+          onClick={handleSidebarNewRun}
+          aria-label="新建对话"
+          title="新建对话"
+          data-testid="sidebar-new-run"
+          className={cn(
+            'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            desktop && 'sb-no-drag',
+          )}
+        >
+          <SquarePen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          新建对话
+        </button>
       </div>
 
       {/* 非连接态仍允许点击连接入口（保持与旧版一致的可达性） */}
@@ -703,115 +808,65 @@ export function FleetTree() {
       )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto sb-scroll px-2 pb-2">
-        {projects.length === 0 ? (
-          <Empty className="min-h-48 border-0">
-            <EmptyHeader>
-              <EmptyMedia>
-                <FolderGit2 aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>尚未添加本地项目</EmptyTitle>
-              <EmptyDescription>
-                添加一个本地 Git 仓库，即可开启与总控的对话。
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button size="sm" onClick={openNewProjectDialog} data-testid="sidebar-empty-new-project">
-                添加本地项目
-              </Button>
-            </EmptyContent>
-          </Empty>
-        ) : (
-          <>
-            <div className="flex items-center justify-between px-1 pt-1 pb-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground">项目</span>
-              <button
-                type="button"
-                onClick={openNewProjectDialog}
-                aria-label="添加本地项目"
-                title="添加本地项目"
-                data-testid="sidebar-new-project"
-                className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-              </button>
-            </div>
+        <div className="flex flex-col gap-1" data-testid="sidebar-project-tree">
+          <div className="flex items-center justify-between px-1 pt-1 pb-1">
+            <span className="text-[11px] font-medium text-muted-foreground">项目</span>
+            <button
+              type="button"
+              onClick={openNewProjectDialog}
+              aria-label="添加本地项目"
+              title="添加本地项目"
+              data-testid="sidebar-new-project"
+              className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
 
-            <div className="flex flex-wrap gap-1 px-1 pb-2" role="group" aria-label="项目筛选">
-              <button
-                type="button"
-                onClick={() => setFilter('all')}
-                data-testid="sidebar-project-all"
-                data-selected={filter === 'all' ? 'true' : 'false'}
-                className={cn(
-                  'inline-flex h-6 max-w-full items-center rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  filter === 'all'
-                    ? 'border-sidebar-border bg-sidebar-accent text-sidebar-accent-foreground shadow-xs'
-                    : 'border-transparent text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground',
-                )}
-              >
-                全部
-              </button>
-              {projects.map((project) => (
-                <ProjectPill
+          {projects.length === 0 ? (
+            <Empty className="min-h-48 border-0">
+              <EmptyHeader>
+                <EmptyMedia>
+                  <FolderGit2 aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>尚未添加本地项目</EmptyTitle>
+                <EmptyDescription>
+                  添加一个本地 Git 仓库，即可开启与总控的对话。
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button size="sm" onClick={openNewProjectDialog} data-testid="sidebar-empty-new-project">
+                  添加本地项目
+                </Button>
+              </EmptyContent>
+            </Empty>
+          ) : (
+            projects.map((project) => {
+              const projectRuns = listRuns(state.snapshot, project.id);
+              const sortedRuns = sortRunsForProject(projectRuns, metaByRunId);
+              return (
+                <ProjectTreeSection
                   key={project.id}
                   project={project}
-                  filterSelected={filter === project.id}
-                  onFilter={(projectId) => {
-                    setFilter(projectId);
-                    setSelectedProjectId(projectId);
-                    const firstRun = listRuns(state.snapshot, projectId)[0];
-                    if (firstRun) setSelectedRunId(firstRun.id);
-                  }}
-                  onRequestDelete={(target) => {
+                  sortedRuns={sortedRuns}
+                  manuallyCollapsed={collapsedProjectIds.has(project.id)}
+                  nowMs={nowMs}
+                  metaByRunId={metaByRunId}
+                  onToggleCollapsed={handleToggleProjectCollapsed}
+                  onSelectRun={selectRun}
+                  onRequestDeleteProject={(target) => {
                     setDeleteProjectMemory(false);
                     setDeleteProjectTarget(target);
                   }}
+                  onRequestDeleteRun={setDeleteRunTarget}
                 />
-              ))}
-            </div>
-
-            {filteredRuns.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
-                <p className="text-xs text-muted-foreground">还没有对话，从一个小目标开始吧</p>
-                <button
-                  type="button"
-                  onClick={() => openNewRunDialog(selectedProjectForNewRun)}
-                  data-testid="sidebar-empty-new-run"
-                  className="text-xs font-medium text-accent-text underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  开启新对话
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {GROUP_ORDER.map((groupKey) => {
-                  const items = groupedRuns[groupKey];
-                  if (items.length === 0) return null;
-                  return (
-                    <div key={groupKey} className="flex flex-col gap-0.5" data-testid={`fleet-group-${groupKey}`}>
-                      <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">
-                        {GROUP_LABELS[groupKey]}
-                      </div>
-                      {items.map(({ run: item, info, hasActiveTask }) => (
-                        <RunRow
-                          key={item.id}
-                          projectId={item.projectId}
-                          run={item}
-                          info={info}
-                          selected={item.id === selectedRunId}
-                          hasActiveTask={hasActiveTask}
-                          onSelectRun={selectRun}
-                          onRequestDelete={setDeleteRunTarget}
-                        />
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
+              );
+            })
+          )}
+        </div>
       </div>
+
+      {footerSlot ?? <DesktopUpdateCard />}
 
       <div className="flex h-11 shrink-0 items-center justify-between border-t border-sidebar-border px-2.5">
         <div className="relative" ref={menuRef}>

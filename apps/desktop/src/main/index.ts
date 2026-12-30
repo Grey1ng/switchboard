@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -15,6 +16,7 @@ import {
   type DesktopAppInfo,
   type DesktopConnectionInfo,
   type DesktopPickFolderResult,
+  type DesktopUpdateState,
 } from '../shared/bridge-types.js';
 import {
   EmbeddedServerHost,
@@ -22,6 +24,7 @@ import {
   type ServerReadyPayload,
 } from './server-host.js';
 import { createDesktopTray, resolveDesktopIconPaths, type DesktopTrayHandle } from './tray.js';
+import { DesktopUpdater, detectInstallKind } from './updater.js';
 import {
   DEFAULT_WINDOW_CONSTRAINTS,
   createDebouncedWindowStateSaver,
@@ -34,6 +37,7 @@ import {
 const APP_USER_MODEL_ID = 'com.switchboard.desktop';
 const ALMA_DARK_BG = '#1a1a1e';
 const ALMA_LIGHT_BG = '#f4f4f6';
+const AUTO_UPDATE_CHECK_DELAY_MS = 8_000;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,9 +49,40 @@ let mainWindow: BrowserWindow | null = null;
 let serverHost: EmbeddedServerHost | null = null;
 let trayHandle: DesktopTrayHandle | null = null;
 let windowStateSaver: DebouncedWindowStateSaver | null = null;
+let updater: DesktopUpdater | null = null;
+let autoUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 let readyInfo: ServerReadyPayload | null = null;
 let isQuitting = false;
 let cleanupDone = false;
+let cleanupPromise: Promise<void> | null = null;
+
+function clearAutoUpdateTimer(): void {
+  if (autoUpdateTimer !== null) {
+    clearTimeout(autoUpdateTimer);
+    autoUpdateTimer = null;
+  }
+}
+
+async function prepareForQuit(): Promise<void> {
+  isQuitting = true;
+  clearAutoUpdateTimer();
+  if (cleanupDone) return;
+  if (cleanupPromise) {
+    await cleanupPromise;
+    return;
+  }
+  cleanupPromise = (async () => {
+    try {
+      trayHandle?.dispose();
+      trayHandle = null;
+      windowStateSaver?.flush();
+      await serverHost?.stop();
+    } finally {
+      cleanupDone = true;
+    }
+  })();
+  await cleanupPromise;
+}
 
 function isAllowedExternalUrl(rawUrl: string): boolean {
   try {
@@ -159,6 +194,70 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.WINDOW_IS_MAXIMIZED, (): boolean => {
     return mainWindow?.isMaximized() ?? false;
   });
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_GET_STATE, (): DesktopUpdateState => {
+    if (!updater) {
+      throw new Error('更新引擎尚未初始化');
+    }
+    return updater.getState();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPDATER_CHECK,
+    async (_event, options?: unknown): Promise<DesktopUpdateState> => {
+      if (!updater) {
+        throw new Error('更新引擎尚未初始化');
+      }
+      const manual = Boolean(
+        options && typeof options === 'object' && (options as { manual?: unknown }).manual,
+      );
+      return updater.checkForUpdates({ manual });
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_DOWNLOAD, async (): Promise<DesktopUpdateState> => {
+    if (!updater) {
+      throw new Error('更新引擎尚未初始化');
+    }
+    return updater.downloadUpdate();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.UPDATER_CANCEL_DOWNLOAD, async (): Promise<DesktopUpdateState> => {
+    if (!updater) {
+      throw new Error('更新引擎尚未初始化');
+    }
+    return updater.cancelDownload();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPDATER_INSTALL_AND_RESTART,
+    async (): Promise<{ ok: boolean; error?: string }> => {
+      if (!updater) {
+        return { ok: false, error: '更新引擎尚未初始化' };
+      }
+      return updater.installAndRestart();
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPDATER_SKIP_VERSION,
+    async (_event, version?: unknown): Promise<DesktopUpdateState> => {
+      if (!updater) {
+        throw new Error('更新引擎尚未初始化');
+      }
+      return updater.skipVersion(typeof version === 'string' ? version : '');
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPDATER_SET_AUTO_CHECK,
+    async (_event, enabled?: unknown): Promise<DesktopUpdateState> => {
+      if (!updater) {
+        throw new Error('更新引擎尚未初始化');
+      }
+      return updater.setAutoCheck(Boolean(enabled));
+    },
+  );
 }
 
 async function writeSmokeReport(smokeFile: string, report: Record<string, unknown>): Promise<void> {
@@ -211,6 +310,29 @@ async function bootstrap(): Promise<void> {
     app.exit(1);
     return;
   }
+
+  const installKind = detectInstallKind({
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+  });
+  updater = new DesktopUpdater({
+    currentVersion: app.getVersion(),
+    installKind,
+    stateFilePath: path.join(app.getPath('userData'), 'updater-state.json'),
+    tempDir: path.join(os.tmpdir(), 'Switchboard-Update'),
+    execPath: process.execPath,
+    pid: process.pid,
+    onStateChange: (nextState) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.UPDATER_STATE_CHANGED, nextState);
+      }
+    },
+    prepareForQuit,
+    requestAppQuit: () => {
+      isQuitting = true;
+      app.quit();
+    },
+  });
 
   registerIpcHandlers();
 
@@ -347,6 +469,14 @@ async function bootstrap(): Promise<void> {
   const launchUrl = buildLaunchUrl(targetOrigin, readyInfo);
   await win.loadURL(launchUrl);
 
+  const isSmokeMode = Boolean(smokeFile) || process.argv.includes('--smoke-test');
+  if (!isSmokeMode && updater.getState().autoCheckEnabled) {
+    autoUpdateTimer = setTimeout(() => {
+      autoUpdateTimer = null;
+      void updater?.checkForUpdates({ manual: false });
+    }, AUTO_UPDATE_CHECK_DELAY_MS);
+  }
+
   if (smokeFile) {
     try {
       const healthRes = await fetch(`${readyInfo.baseUrl}/api/health`, {
@@ -412,16 +542,14 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', (event) => {
     isQuitting = true;
+    clearAutoUpdateTimer();
     if (!cleanupDone) {
       event.preventDefault();
       void (async () => {
         try {
-          trayHandle?.dispose();
-          trayHandle = null;
-          windowStateSaver?.flush();
-          await serverHost?.stop();
+          updater?.dispose();
+          await prepareForQuit();
         } finally {
-          cleanupDone = true;
           app.quit();
         }
       })();

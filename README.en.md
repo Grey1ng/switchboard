@@ -11,7 +11,7 @@
   <p>
     <a href="https://grey1ng.github.io/switchboard/?lang=en"><img src="https://img.shields.io/badge/Website-switchboard-1c1c21.svg" alt="Official Website" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-    <a href="https://github.com/Grey1ng/switchboard/releases/tag/v0.1.1"><img src="https://img.shields.io/badge/Platform-Windows%2010%20%26%2011-0078D4.svg" alt="Platform: Windows 10 & 11" /></a>
+    <a href="https://github.com/Grey1ng/switchboard/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/Platform-Windows%2010%20%26%2011-0078D4.svg" alt="Platform: Windows 10 & 11" /></a>
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-24-339933.svg" alt="Node.js 24" /></a>
     <a href="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml"><img src="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   </p>
@@ -120,12 +120,12 @@ Monorepo layout: `apps/server` (orchestration server), `apps/web` (web frontend)
 
 ### Option 1: Download the Windows Desktop App (Recommended)
 
-Go to [GitHub Releases · v0.1.1](https://github.com/Grey1ng/switchboard/releases/tag/v0.1.1) or the [Switchboard Website](https://grey1ng.github.io/switchboard/?lang=en) and grab one of the following assets:
+Go to [GitHub Releases · v0.1.2](https://github.com/Grey1ng/switchboard/releases/tag/v0.1.2) or the [Switchboard Website](https://grey1ng.github.io/switchboard/?lang=en) and grab one of the following assets:
 
 | File | Description |
 |---|---|
-| `Switchboard.Setup.0.1.1.exe` | NSIS installer (recommended): guided setup with shortcuts and system tray integration. |
-| `Switchboard-0.1.1-win-x64-portable.zip` | Portable build: extract anywhere and run `Switchboard.exe`, no registry changes. |
+| `Switchboard.Setup.0.1.2.exe` | NSIS installer (recommended): guided setup with shortcuts, system tray integration, and in-app one-click updates. |
+| `Switchboard-0.1.2-win-x64-portable.zip` | Portable build: extract anywhere and run `Switchboard.exe`, no registry changes. |
 | `SHA256SUMS.txt` | SHA-256 checksums for both the installer and portable archive. |
 
 **Unsigned installer & Windows SmartScreen**: Current builds are not yet signed with a commercial EV code-signing certificate, so Windows SmartScreen may show "Windows protected your PC" on first launch. After verifying the download source and SHA-256 hash, click **"More info" → "Run anyway"** to proceed.
@@ -134,11 +134,11 @@ Go to [GitHub Releases · v0.1.1](https://github.com/Grey1ng/switchboard/release
 
 ```powershell
 # Print the actual SHA-256 hash to compare with SHA256SUMS.txt
-Get-FileHash -Algorithm SHA256 ".\Switchboard.Setup.0.1.1.exe"
+Get-FileHash -Algorithm SHA256 ".\Switchboard.Setup.0.1.2.exe"
 Get-Content .\SHA256SUMS.txt
 
 # Or use the built-in certutil tool
-certutil -hashfile ".\Switchboard.Setup.0.1.1.exe" SHA256
+certutil -hashfile ".\Switchboard.Setup.0.1.2.exe" SHA256
 ```
 
 ### Option 2: Run from Source

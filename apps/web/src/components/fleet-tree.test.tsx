@@ -24,6 +24,7 @@ import {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   delete window.switchboardDesktop;
 });
 
@@ -51,8 +52,8 @@ function makeSnapshotWithRun(overrides: Parameters<typeof makeRun>[0] = {}) {
   });
 }
 
-describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分组', () => {
-  it('顶部展示品牌、安静连接绿点、折叠与开启新对话按钮；底部收纳更多菜单、主题切换与设置', () => {
+describe('FleetTree Alma 项目文件夹树与极简对话列表', () => {
+  it('顶栏仅品牌+绿点+收起按钮，下方整宽新建对话；无旧项目胶囊与状态分组，底部工具栏完整', () => {
     const snapshot = makeSnapshotWithRun();
     renderWithWorkspace(<FleetTree />, {
       runtime: {} as unknown as SwitchboardClientRuntime,
@@ -67,17 +68,32 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
     expect(brandMark.getAttribute('viewBox')).toBe('0 0 256 256');
     expect(brandMark.getAttribute('fill')).toBe('currentColor');
     expect(brandMark.querySelectorAll('path')).toHaveLength(3);
-    expect(screen.queryByTestId('fleet-tree')?.innerHTML).not.toContain('lucide-waypoints');
+    expect(screen.getByTestId('fleet-tree').innerHTML).not.toContain('lucide-waypoints');
     const connection = screen.getByTestId('scope-connection');
     expect(connection.getAttribute('data-status')).toBe('connected');
     expect(connection.getAttribute('title')).toBe('本地服务已连接');
     expect(connection.textContent).toBe('');
     expect(screen.getByTestId('sidebar-collapse-button')).toBeTruthy();
-    expect(screen.getByTestId('sidebar-new-run')).toBeTruthy();
     expect(screen.getByTestId('scope-more-menu-button')).toBeTruthy();
     expect(screen.getByTestId('theme-toggle')).toBeTruthy();
     expect(screen.getByTestId('scope-view-settings')).toBeTruthy();
-    expect(screen.getByTestId('sidebar-project-all').textContent).toBe('全部');
+
+    const newRunButton = screen.getByTestId('sidebar-new-run');
+    expect(newRunButton.textContent).toContain('新建对话');
+    // 顶栏下方紧接整宽新建对话：顶栏之后、项目树之前
+    const brandRow = screen.getByTestId('scope-brand').parentElement!;
+    const treeContainer = screen.getByTestId('sidebar-project-tree');
+    expect(
+      brandRow.compareDocumentPosition(newRunButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      newRunButton.compareDocumentPosition(treeContainer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    expect(screen.queryByTestId('sidebar-project-all')).toBeNull();
+    expect(screen.queryByTestId('fleet-group-attention')).toBeNull();
+    expect(screen.queryByTestId('fleet-group-active')).toBeNull();
+    expect(screen.queryByTestId('fleet-group-history')).toBeNull();
   });
 
   it('断线/重连中展示清晰中文提醒按钮，点击打开连接配置', async () => {
@@ -110,14 +126,17 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
     expect(openConnectDialog).toHaveBeenCalledTimes(2);
   });
 
-  it('项目筛选胶囊只展示项目名（悬浮显示路径），对话行只展示单行标题，不暴露分支/worktree/任务卡', () => {
+  it('项目文件夹行稳定顺序与归属正确，对话行右缘时间/菜单同槽且不外挂行外', () => {
+    const recentIso = new Date(Date.now() - 17 * 60 * 60 * 1000).toISOString();
     const snapshot = makeSnapshot({
       latestSeq: 8,
       projects: {
-        p1: makeProject({
-          id: 'p1',
-          name: '演示仓库',
-          repoPath: 'E:\\仓库\\演示仓库',
+        p1: makeProject({ id: 'p1', name: '演示仓库', repoPath: 'E:\\仓库\\演示仓库' }),
+        p2: makeProject({
+          id: 'p2',
+          name: '第二仓库',
+          repoPath: 'E:\\repo2',
+          createdAt: '2026-12-29T10:00:00.000Z',
         }),
       },
       runs: {
@@ -126,10 +145,17 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
           projectId: 'p1',
           title: '开发用户登录功能',
           integrationBranch: 'collab/run-r1',
+          updatedAt: recentIso,
+        }),
+        r2: makeRun({
+          id: 'r2',
+          projectId: 'p2',
+          title: '第二仓库新对话',
+          updatedAt: new Date(Date.now() - 60_000).toISOString(),
         }),
       },
       tasks: {
-        t1: makeTask({ id: 't1', runId: 'r1', title: '实现登录接口', branchName: 'task/t1' }),
+        t1: makeTask({ id: 't1', runId: 'r1', status: 'DRAFT', title: '实现登录接口', branchName: 'task/t1' }),
       },
     });
 
@@ -139,13 +165,23 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
       selectedRunId: 'r1',
     });
 
-    expect(screen.getByTestId('fleet-tree').textContent).toContain('项目');
+    const tree = screen.getByTestId('sidebar-project-tree');
+    expect(tree.textContent).toContain('项目');
+    const projectIds = Array.from(
+      tree.querySelectorAll('[data-testid^="fleet-project-"]'),
+    ).map((node) => node.getAttribute('data-testid'));
+    // p2 有更新对话但项目顺序仍按 listProjects（createdAt）稳定排列
+    expect(projectIds).toEqual(['fleet-project-p1', 'fleet-project-p2']);
+
     const projectButton = screen.getByTestId('fleet-project-p1');
     expect(projectButton.textContent).toContain('演示仓库');
     expect(projectButton.getAttribute('title')).toBe('E:\\仓库\\演示仓库');
 
+    const sectionP1 = screen.getByTestId('project-section-p1');
     const runButton = screen.getByTestId('fleet-run-r1');
-    expect(runButton.textContent).toContain('开发用户登录功能');
+    expect(sectionP1.contains(runButton)).toBe(true);
+    expect(screen.getByTestId('project-section-p2').contains(screen.getByTestId('fleet-run-r2'))).toBe(true);
+    expect(runButton.textContent).toBe('开发用户登录功能');
     expect(runButton.getAttribute('data-selected')).toBe('true');
     expect(runButton.textContent).not.toContain('collab/run-r1');
 
@@ -153,35 +189,30 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
     expect(bodyText).not.toContain('E:\\仓库\\演示仓库');
     expect(bodyText).not.toContain('worktree');
     expect(bodyText).not.toContain('task/t1');
-    expect(bodyText).not.toContain('Run');
-    expect(bodyText).not.toContain('实现登录接口');
-    expect(screen.queryByTestId('fleet-coordinator')).toBeNull();
-    expect(screen.queryByTestId('fleet-task-t1')).toBeNull();
-    expect(screen.queryByTestId('layout-preset')).toBeNull();
-    expect(screen.queryByTestId('fleet-layout-presets')).toBeNull();
-    expect(screen.queryByTestId('fleet-new-project')).toBeNull();
-    expect(screen.queryByText(/满排/)).toBeNull();
+    expect(bodyText).not.toContain('进行中');
+
+    const timeEl = screen.getByTestId('run-relative-time-r1');
+    expect(timeEl.textContent).toBe('17h');
+    const menuButton = screen.getByTestId('run-menu-button-r1');
+    const rowRoot = runButton.parentElement!;
+    expect(rowRoot.contains(menuButton)).toBe(true);
+    expect(timeEl.parentElement).toBe(menuButton.parentElement);
+    // 历史对话使用柔和 muted 文字
+    expect(screen.getByTestId('fleet-run-r2').className).toContain('text-sidebar-foreground');
   });
 
-  it('Herdr 状态分组：需要你处理（待确认/需介入/待验收）、进行中、已完成 / 历史（已完成/PR 已开）', () => {
+  it('状态指示位：danger/accent/running 显示带中文 title 的指示器，普通/历史无冗余文字', () => {
     const snapshot = makeSnapshot({
       latestSeq: 9,
       projects: { p1: makeProject({ id: 'p1', name: '演示仓库' }) },
       runs: {
         r1: makeRun({ id: 'r1', projectId: 'p1', title: '待确认对话', status: 'ACTIVE' }),
         r2: makeRun({ id: 'r2', projectId: 'p1', title: '需介入对话', status: 'ACTIVE' }),
-        r3: makeRun({
-          id: 'r3',
-          projectId: 'p1',
-          title: '待验收对话',
-          status: 'READY_FOR_FINAL_REVIEW',
-        }),
+        r3: makeRun({ id: 'r3', projectId: 'p1', title: '待验收对话', status: 'READY_FOR_FINAL_REVIEW' }),
         r4: makeRun({ id: 'r4', projectId: 'p1', title: '运行中对话', status: 'ACTIVE' }),
         r5: makeRun({ id: 'r5', projectId: 'p1', title: '已完成对话', status: 'DONE' }),
-        r6: makeRun({ id: 'r6', projectId: 'p1', title: 'PR 对话', status: 'PR_OPEN', prNumber: 7 }),
       },
       tasks: {
-        t0: makeTask({ id: 't0', runId: 'r1', status: 'AWAITING_APPROVAL', title: '待确认任务' }),
         t1: makeTask({ id: 't1', runId: 'r2', status: 'PAUSED_ESCALATED', title: '暂停任务' }),
         t2: makeTask({ id: 't2', runId: 'r4', status: 'RUNNING', title: '运行任务' }),
       },
@@ -193,28 +224,86 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
     renderWithWorkspace(<FleetTree />, {
       state: makeRuntimeState(snapshot),
       selectedProjectId: 'p1',
-      selectedRunId: 'r5',
+      selectedRunId: 'r1',
     });
 
-    const attention = screen.getByTestId('fleet-group-attention');
-    expect(attention.textContent).toContain('需要你处理');
-    expect(screen.getByTestId('fleet-run-r1').textContent).toContain('待确认');
-    expect(screen.getByTestId('fleet-run-r2').textContent).toContain('需介入');
-    expect(screen.getByTestId('fleet-run-r3').textContent).toContain('待验收');
-
-    const active = screen.getByTestId('fleet-group-active');
-    expect(active.textContent).toContain('进行中');
-    expect(screen.getByTestId('fleet-run-r4').textContent).toContain('进行中');
-
-    const history = screen.getByTestId('fleet-group-history');
-    expect(history.textContent).toContain('已完成 / 历史');
-    const r5 = screen.getByTestId('fleet-run-r5');
-    expect(r5.textContent).toContain('已完成');
-    expect(r5.getAttribute('data-selected')).toBe('true');
-    expect(screen.getByTestId('fleet-run-r6').textContent).toContain('PR 已开');
+    expect(screen.getByTestId('run-status-indicator-r2').getAttribute('title')).toBe('需介入');
+    expect(screen.getByTestId('run-status-indicator-r2').className).toContain('bg-destructive');
+    expect(screen.getByTestId('run-status-indicator-r1').getAttribute('title')).toContain('待确认');
+    expect(screen.getByTestId('run-status-indicator-r1').className).toContain('bg-accent-text');
+    expect(screen.getByTestId('run-status-indicator-r3').getAttribute('title')).toContain('待验收');
+    expect(screen.getByTestId('run-status-indicator-r4').getAttribute('title')).toBe('执行中');
+    expect(screen.queryByTestId('run-status-indicator-r5')).toBeNull();
+    // 排序：danger/accent 置顶，同级与普通对话按 updatedAt 降序
+    const sectionRuns = Array.from(
+      screen.getByTestId('project-section-p1').querySelectorAll('[data-testid^="fleet-run-"]'),
+    ).map((node) => node.getAttribute('data-testid'));
+    expect(sectionRuns.slice(0, 3)).toEqual(['fleet-run-r2', 'fleet-run-r1', 'fleet-run-r3']);
+    // 历史对话文字柔和 muted，且无「已完成」尾部刷屏文字
+    expect(screen.getByTestId('fleet-run-r5').textContent).toBe('已完成对话');
+    expect(screen.getByTestId('fleet-run-r5').className).toContain('text-muted-foreground');
   });
 
-  it('点击对话切换当前项目/对话并回到主工作台、退出单卡详情；点击项目胶囊筛选并选中首个对话', async () => {
+  it('点击项目行切换折叠/展开并持久化 localStorage 与 selectedProjectId；含 selectedRunId 项目强制展开', async () => {
+    const user = userEvent.setup();
+    const setSelectedProjectId = vi.fn();
+    const setSelectedRunId = vi.fn();
+    const setInspectedTaskId = vi.fn();
+    const setView = vi.fn();
+    window.localStorage.setItem(
+      'switchboard.sidebar.collapsedProjects',
+      JSON.stringify(['p2']),
+    );
+    const snapshot = makeSnapshot({
+      latestSeq: 3,
+      projects: {
+        p1: makeProject({ id: 'p1', name: '项目甲' }),
+        p2: makeProject({ id: 'p2', name: '项目乙' }),
+      },
+      runs: {
+        r1: makeRun({ id: 'r1', projectId: 'p1', title: '对话一' }),
+        r2: makeRun({ id: 'r2', projectId: 'p2', title: '对话二' }),
+      },
+    });
+
+    renderWithWorkspace(<FleetTree />, {
+      state: makeRuntimeState(snapshot),
+      selectedProjectId: 'p1',
+      selectedRunId: 'r1',
+      setSelectedProjectId,
+      setSelectedRunId,
+      setInspectedTaskId,
+      setView,
+    });
+
+    // p1 展开、p2 持久化折叠（无 selectedRunId 在 p2）
+    expect(screen.getByTestId('fleet-run-r1')).toBeTruthy();
+    expect(screen.queryByTestId('fleet-run-r2')).toBeNull();
+    expect(screen.getByTestId('fleet-project-p2').getAttribute('data-expanded')).toBe('false');
+
+    await user.click(screen.getByTestId('fleet-project-p2'));
+    expect(setSelectedProjectId).toHaveBeenLastCalledWith('p2');
+    expect(setSelectedRunId).not.toHaveBeenCalled();
+    expect(screen.getByTestId('fleet-run-r2')).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem('switchboard.sidebar.collapsedProjects')!)).not.toContain('p2');
+
+    // 手动折叠 p1：若 selectedRunId 在 p1，则强制展开不隐藏当前对话
+    await user.click(screen.getByTestId('fleet-project-p1'));
+    expect(screen.getByTestId('fleet-run-r1')).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem('switchboard.sidebar.collapsedProjects')!)).toContain('p1');
+
+    // 选中 p2 的对话时，p2 即使持久化折叠也强制展开
+    cleanup();
+    window.localStorage.setItem('switchboard.sidebar.collapsedProjects', JSON.stringify(['p2']));
+    renderWithWorkspace(<FleetTree />, {
+      state: makeRuntimeState(snapshot),
+      selectedProjectId: 'p1',
+      selectedRunId: 'r2',
+    });
+    expect(screen.getByTestId('fleet-run-r2')).toBeTruthy();
+  });
+
+  it('点击对话切换当前项目/对话并回到主工作台、退出单卡详情', async () => {
     const user = userEvent.setup();
     const setSelectedProjectId = vi.fn();
     const setSelectedRunId = vi.fn();
@@ -247,31 +336,34 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
     expect(setSelectedRunId).toHaveBeenLastCalledWith('r2');
     expect(setInspectedTaskId).toHaveBeenLastCalledWith(null);
     expect(setView).toHaveBeenLastCalledWith('fleet');
-
-    await user.click(screen.getByTestId('fleet-project-p2'));
-    expect(setSelectedProjectId).toHaveBeenLastCalledWith('p2');
-    expect(setSelectedRunId).toHaveBeenLastCalledWith('r2');
-    expect(screen.getByTestId('fleet-project-p2').getAttribute('data-selected')).toBe('true');
-    // 筛选项目乙后仅展示项目乙的对话
-    expect(screen.getByTestId('fleet-run-r2')).toBeTruthy();
-    expect(screen.queryByTestId('fleet-run-r1')).toBeNull();
-
-    await user.click(screen.getByTestId('sidebar-project-all'));
-    expect(screen.getByTestId('fleet-run-r1')).toBeTruthy();
-    expect(screen.getByTestId('fleet-run-r2')).toBeTruthy();
   });
 
-  it('顶部折叠按钮触发折叠；开启新对话对当前选中项目直接开新对话；头部 + 触发添加本地项目', async () => {
+  it('新建对话与项目行内 +/···：无项目引导建项，有项目给目标项目建对话，菜单支持右键与行内按钮', async () => {
     const user = userEvent.setup();
     const openNewProjectDialog = vi.fn();
     const openNewRunDialog = vi.fn();
     const setSidebarCollapsed = vi.fn();
+
+    // 无项目：点击整宽新建对话引导添加本地项目
+    const emptyView = renderWithWorkspace(<FleetTree />, {
+      state: makeRuntimeState(makeSnapshot({ latestSeq: 1, projects: {}, runs: {} })),
+      selectedProjectId: null,
+      openNewProjectDialog,
+      openNewRunDialog,
+    });
+    await user.click(screen.getByTestId('sidebar-new-run'));
+    expect(openNewProjectDialog).toHaveBeenCalledTimes(1);
+    expect(openNewRunDialog).not.toHaveBeenCalled();
+    emptyView.unmount();
+
     const snapshot = makeSnapshot({
       latestSeq: 2,
-      projects: { p1: makeProject({ id: 'p1', name: '演示仓库' }) },
+      projects: {
+        p1: makeProject({ id: 'p1', name: '演示仓库' }),
+        p2: makeProject({ id: 'p2', name: '第二仓库', createdAt: '2026-12-29T10:00:00.000Z' }),
+      },
       runs: {},
     });
-
     renderWithWorkspace(<FleetTree />, {
       state: makeRuntimeState(snapshot),
       selectedProjectId: 'p1',
@@ -284,16 +376,88 @@ describe('FleetTree Alma 通顶左栏：品牌 + 项目胶囊 + Herdr 状态分�
     expect(setSidebarCollapsed).toHaveBeenCalledWith(true);
 
     await user.click(screen.getByTestId('sidebar-new-project'));
-    expect(openNewProjectDialog).toHaveBeenCalledTimes(1);
+    expect(openNewProjectDialog).toHaveBeenCalledTimes(2);
 
+    // 顶部整宽新建对话对当前选中项目
     await user.click(screen.getByTestId('sidebar-new-run'));
     expect(openNewRunDialog).toHaveBeenCalledWith('p1');
 
-    // 项目下暂无对话：一行温和提示 + 一键开启新对话链接
-    expect(screen.getByText('还没有对话，从一个小目标开始吧')).toBeTruthy();
-    await user.click(screen.getByTestId('sidebar-empty-new-run'));
-    expect(openNewRunDialog).toHaveBeenCalledTimes(2);
-    expect(openNewRunDialog).toHaveBeenLastCalledWith('p1');
+    // 项目行内 + 直接给该项目开新对话（p2 非当前选中项目）
+    await user.click(screen.getByTestId('project-new-run-p2'));
+    expect(openNewRunDialog).toHaveBeenLastCalledWith('p2');
+
+    // 展开态无对话提示
+    expect(screen.getAllByText('暂无对话，点击 + 新建').length).toBe(2);
+
+    // 项目菜单：按钮与右键
+    fireEvent.click(screen.getByTestId('project-menu-button-p2'));
+    expect(screen.getByTestId('project-action-menu-p2')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('project-action-menu-p2')).toBeNull();
+    fireEvent.contextMenu(screen.getByTestId('fleet-project-p2'));
+    expect(screen.getByTestId('project-action-menu-p2')).toBeTruthy();
+  });
+
+  it('单项目 7 条对话默认显示 5 条与「再显示 2 项」，点击切换全部/收起；选中第 7 条强制可见', async () => {
+    const user = userEvent.setup();
+    const runs = Object.fromEntries(
+      Array.from({ length: 7 }, (_, index) => [
+        `r${index + 1}`,
+        makeRun({
+          id: `r${index + 1}`,
+          title: `第 ${index + 1} 条对话`,
+          updatedAt: new Date(Date.now() - (index + 1) * 60_000).toISOString(),
+        }),
+      ]),
+    );
+    const snapshot = makeSnapshot({
+      latestSeq: 10,
+      projects: { p1: makeProject({ id: 'p1' }) },
+      runs,
+    });
+
+    const view = renderWithWorkspace(<FleetTree />, {
+      state: makeRuntimeState(snapshot),
+      selectedProjectId: 'p1',
+      selectedRunId: 'r1',
+    });
+    for (let i = 1; i <= 5; i += 1) {
+      expect(screen.getByTestId(`fleet-run-r${i}`)).toBeTruthy();
+    }
+    expect(screen.queryByTestId('fleet-run-r6')).toBeNull();
+    expect(screen.queryByTestId('fleet-run-r7')).toBeNull();
+    const showMore = screen.getByTestId('project-show-more-p1');
+    expect(showMore.textContent).toBe('再显示 2 项');
+
+    await user.click(showMore);
+    expect(screen.getByTestId('fleet-run-r7')).toBeTruthy();
+    expect(screen.getByTestId('project-show-more-p1').textContent).toBe('收起');
+
+    await user.click(screen.getByTestId('project-show-more-p1'));
+    expect(screen.queryByTestId('fleet-run-r6')).toBeNull();
+    expect(screen.getByTestId('project-show-more-p1').textContent).toBe('再显示 2 项');
+
+    view.unmount();
+    renderWithWorkspace(<FleetTree />, {
+      state: makeRuntimeState(snapshot),
+      selectedProjectId: 'p1',
+      selectedRunId: 'r7',
+    });
+    expect(screen.getByTestId('fleet-run-r7')).toBeTruthy();
+  });
+
+  it('footerSlot 渲染在底部 h-11 工具栏正上方', () => {
+    renderWithWorkspace(
+      <FleetTree footerSlot={<div data-testid="custom-footer-slot">更新提示卡</div>} />,
+      {
+        runtime: {} as unknown as SwitchboardClientRuntime,
+        state: makeRuntimeState(makeSnapshotWithRun()),
+      },
+    );
+    const slot = screen.getByTestId('custom-footer-slot');
+    const footerBar = screen.getByTestId('scope-more-menu-button').parentElement?.parentElement;
+    expect(footerBar).toBeTruthy();
+    expect(footerBar?.previousElementSibling?.contains(slot)).toBe(true);
   });
 
   it('设置按钮可进入/退出引擎与模型页', async () => {
@@ -598,7 +762,7 @@ describe('TASK-013 项目/对话归档、移除确认与已归档管理', () => 
     expect(listArchivedRuns(snapshot).map((r) => r.id)).toEqual(['r-arch']);
   });
 
-  it('项目胶囊只展示未归档；支持 ··· 按钮和右键菜单归档并弹出指定恢复提示 Toast', async () => {
+  it('项目文件夹行只展示未归档；支持 ··· 按钮和右键菜单归档并弹出指定恢复提示 Toast', async () => {
     const archiveProject = vi.fn(async () => ({ ok: true, events: [] }));
     const notify = vi.fn();
     renderWithWorkspace(<FleetTree />, {
@@ -868,7 +1032,7 @@ describe('TASK-013 项目/对话归档、移除确认与已归档管理', () => 
   });
 });
 
-describe('FleetTree 项目胶囊 ··· 项目配置入口', () => {
+describe('FleetTree 项目行 ··· 项目配置入口', () => {
   it('在「归档项目」之前展示「项目配置…」，点击关闭菜单并调用 openProjectConfigDialog(project.id)', async () => {
     const openProjectConfigDialog = vi.fn();
     renderWithWorkspace(<FleetTree />, {

@@ -11,7 +11,7 @@
   <p>
     <a href="https://grey1ng.github.io/switchboard/"><img src="https://img.shields.io/badge/Website-switchboard-1c1c21.svg" alt="Official Website" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-    <a href="https://github.com/Grey1ng/switchboard/releases/tag/v0.1.1"><img src="https://img.shields.io/badge/Platform-Windows%2010%20%26%2011-0078D4.svg" alt="Platform: Windows 10 & 11" /></a>
+    <a href="https://github.com/Grey1ng/switchboard/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/Platform-Windows%2010%20%26%2011-0078D4.svg" alt="Platform: Windows 10 & 11" /></a>
     <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-24-339933.svg" alt="Node.js 24" /></a>
     <a href="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml"><img src="https://github.com/Grey1ng/switchboard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   </p>
@@ -119,12 +119,12 @@ Monorepo 结构：`apps/server`（服务端内核）、`apps/web`（Web 前端�
 
 ### 通道一：下载 Windows 桌面端（推荐）
 
-前往 [GitHub Releases · v0.1.1](https://github.com/Grey1ng/switchboard/releases/tag/v0.1.1) 或 [Switchboard 官网](https://grey1ng.github.io/switchboard/) 下载以下任一产物：
+前往 [GitHub Releases · v0.1.2](https://github.com/Grey1ng/switchboard/releases/tag/v0.1.2) 或 [Switchboard 官网](https://grey1ng.github.io/switchboard/) 下载以下任一产物：
 
 | 文件 | 说明 |
 |---|---|
-| `Switchboard.Setup.0.1.1.exe` | NSIS 安装包（推荐）：标准安装向导，自动创建快捷方式并集成系统托盘。 |
-| `Switchboard-0.1.1-win-x64-portable.zip` | 绿色便携版：解压后双击 `Switchboard.exe` 即可运行，不写注册表。 |
+| `Switchboard.Setup.0.1.2.exe` | NSIS 安装包（推荐）：标准安装向导，自动创建快捷方式并集成系统托盘，支持后续版本客户端内一键更新。 |
+| `Switchboard-0.1.2-win-x64-portable.zip` | 绿色便携版：解压后双击 `Switchboard.exe` 即可运行，不写注册表。 |
 | `SHA256SUMS.txt` | 上述安装包与压缩包的 SHA-256 校验清单。 |
 
 **关于未签名安装包与 SmartScreen 提示**：当前版本未购买商业 EV 代码签名证书，首次运行 `.exe` 时 Windows SmartScreen 可能显示「Windows 已保护你的电脑」。确认文件来源与哈希无误后，点击 **「更多信息」→「仍要运行」** 即可正常安装。
@@ -133,11 +133,11 @@ Monorepo 结构：`apps/server`（服务端内核）、`apps/web`（Web 前端�
 
 ```powershell
 # 查看安装包的实际 SHA-256 并与 SHA256SUMS.txt 对照
-Get-FileHash -Algorithm SHA256 ".\Switchboard.Setup.0.1.1.exe"
+Get-FileHash -Algorithm SHA256 ".\Switchboard.Setup.0.1.2.exe"
 Get-Content .\SHA256SUMS.txt
 
 # 或使用 Windows 自带 certutil
-certutil -hashfile ".\Switchboard.Setup.0.1.1.exe" SHA256
+certutil -hashfile ".\Switchboard.Setup.0.1.2.exe" SHA256
 ```
 
 ### 通道二：从源码本地运行

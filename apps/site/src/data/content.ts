@@ -264,7 +264,7 @@ export const zhCopy = {
     home: '首页',
     quickstart: '快速入门',
     engines: '引擎与安全',
-    download: '下载 v0.1.1',
+    download: '下载 v0.1.2',
     github: 'GitHub 仓库',
     menu: '打开导航菜单',
     closeMenu: '关闭导航菜单',
@@ -294,15 +294,15 @@ export const zhCopy = {
   },
   home: {
     docTitle: 'Switchboard — 一个总控，调度本机全部 AI 编程引擎',
-    heroBadge: 'v0.1.1 已开源 · MIT License · Windows 10/11 原生',
+    heroBadge: 'v0.1.2 已开源 · MIT License · Windows 10/11 原生',
     heroTitle: '一个总控，调度本机全部 AI 编程引擎',
     heroLead:
       '你只说一句研发目标，总控自动拆解任务、挑选引擎与模型、在隔离 Worktree 中执行验证，并亲自复审合入。CLI 与直连 LLM API 可自由混编，全程跑在你自己的电脑上。',
-    heroPrimary: '下载 Windows 安装包（v0.1.1）',
+    heroPrimary: '下载 Windows 安装包（v0.1.2）',
     heroSecondary: '3 分钟快速入门',
     heroFacts: ['Windows 10/11 原生桌面端', 'MIT 开源可审计', '本地运行 · 数据不出本机'],
     showcaseTitle: '真实工作台，非概念示意图',
-    showcaseDesc: '以下截图直接取自 Switchboard v0.1.1 桌面端实机运行界面，并随当前亮暗主题自动切换。',
+    showcaseDesc: '以下截图直接取自 Switchboard v0.1.2 桌面端实机运行界面，并随当前亮暗主题自动切换。',
     viewWorkbench: '总控工作台',
     viewSettings: '策略与 API 设置',
     screenshotAltWorkbenchDark: 'Switchboard 总控工作台暗色模式实机截图',
@@ -455,7 +455,7 @@ export const zhCopy = {
       },
     ],
     quickCta: '进入完整快速入门指南',
-    downloadKicker: '立即获取 v0.1.1',
+    downloadKicker: '立即获取 v0.1.2',
     downloadTitle: '下载 Switchboard Windows 桌面端',
     downloadDesc: '全部安装包托管于 GitHub Releases，附 SHA-256 校验值。首版暂未做代码签名，下方附 SmartScreen 放行说明。',
     installerBadge: '推荐 · NSIS 安装包',
@@ -470,7 +470,7 @@ export const zhCopy = {
     checksumsLink: '下载官方 SHA256SUMS.txt 对照文件',
     smartTitle: '关于 Windows SmartScreen 提示（坦诚说明）',
     smartBody:
-      'v0.1.1 安装包暂未购买商业代码签名证书，首次运行可能出现蓝色 SmartScreen 拦截页。点击「更多信息」→「仍要运行」即可继续安装。你也可以通过 SHA-256 哈希或从源码自行构建确认文件未被篡改。',
+      'v0.1.2 安装包暂未购买商业代码签名证书，首次运行可能出现蓝色 SmartScreen 拦截页。点击「更多信息」→「仍要运行」即可继续安装。你也可以通过 SHA-256 哈希或从源码自行构建确认文件未被篡改。',
     platformNote: '首发支持 Windows 10 / 11（x64）。macOS 与 Linux 桌面端尚未发布，可从源码运行服务端或关注后续版本。',
   },
   quickstart: {
@@ -598,7 +598,7 @@ export const enCopy: SiteCopy = {
     home: 'Home',
     quickstart: 'Quickstart',
     engines: 'Engines & Security',
-    download: 'Download v0.1.1',
+    download: 'Download v0.1.2',
     github: 'GitHub repository',
     menu: 'Open navigation menu',
     closeMenu: 'Close navigation menu',
@@ -629,16 +629,16 @@ export const enCopy: SiteCopy = {
   },
   home: {
     docTitle: 'Switchboard — One coordinator for every coding agent on your machine',
-    heroBadge: 'v0.1.1 open source · MIT License · Native on Windows 10/11',
+    heroBadge: 'v0.1.2 open source · MIT License · Native on Windows 10/11',
     heroTitle: 'One coordinator for every coding agent on your machine',
     heroLead:
       'Describe the goal once. The coordinator decomposes tasks, picks engines and models, executes in isolated Git Worktrees with automated verification, and reviews and merges the result. Mix CLIs and direct LLM APIs locally on your own PC.',
-    heroPrimary: 'Download Windows Installer (v0.1.1)',
+    heroPrimary: 'Download Windows Installer (v0.1.2)',
     heroSecondary: '3-minute Quickstart',
     heroFacts: ['Windows 10/11 native desktop', 'MIT open source', 'Runs locally · zero cloud lock-in'],
     showcaseTitle: 'Real product screenshots, not mockups',
     showcaseDesc:
-      'Captured directly from the Switchboard v0.1.1 desktop app. Images switch automatically with your light or dark theme.',
+      'Captured directly from the Switchboard v0.1.2 desktop app. Images switch automatically with your light or dark theme.',
     viewWorkbench: 'Coordinator Workbench',
     viewSettings: 'Strategy & API Settings',
     screenshotAltWorkbenchDark: 'Switchboard coordinator workbench in dark theme',
@@ -793,7 +793,7 @@ export const enCopy: SiteCopy = {
       },
     ],
     quickCta: 'Open the full Quickstart guide',
-    downloadKicker: 'Get v0.1.1',
+    downloadKicker: 'Get v0.1.2',
     downloadTitle: 'Download Switchboard for Windows',
     downloadDesc:
       'All binaries are hosted on GitHub Releases with SHA-256 checksums. The first release is unsigned; SmartScreen guidance is below.',
@@ -812,7 +812,7 @@ export const enCopy: SiteCopy = {
     checksumsLink: 'Download official SHA256SUMS.txt',
     smartTitle: 'A note on Windows SmartScreen',
     smartBody:
-      'The v0.1.1 installer does not yet carry a commercial code-signing certificate, so Windows SmartScreen may show a blue prompt on first launch. Click “More info” → “Run anyway” to proceed. You can verify the SHA-256 hash above or build from source to confirm integrity.',
+      'The v0.1.2 installer does not yet carry a commercial code-signing certificate, so Windows SmartScreen may show a blue prompt on first launch. Click “More info” → “Run anyway” to proceed. You can verify the SHA-256 hash above or build from source to confirm integrity.',
     platformNote:
       'First release supports Windows 10 / 11 (x64). macOS and Linux desktop builds are not yet published.',
   },

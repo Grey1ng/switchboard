@@ -12,6 +12,7 @@ import type {
 } from '@switchboard/contracts';
 import type { HealthResponse } from '@switchboard/client-runtime';
 import {
+  ArrowDownToLine,
   Bot,
   Brain,
   Check,
@@ -22,6 +23,7 @@ import {
   Code2,
   Cpu,
   Download,
+  ExternalLink,
   FolderGit2,
   Gem,
   GitBranch,
@@ -76,6 +78,8 @@ import {
   getDesktopBridge,
   isDesktopApp,
   type DesktopAppInfo,
+  type DesktopInstallKind,
+  type DesktopUpdateState,
 } from '@/lib/desktop-bridge';
 import { cn } from '@/lib/utils';
 import { useWorkspace } from '@/state/workspace';
@@ -93,6 +97,14 @@ const PROBE_SOURCE_LABELS: Record<ProviderCatalogEntry['probeSource'], string> =
   bridge: '客户端桥接',
   unavailable: '未探测',
 };
+
+const INSTALL_KIND_LABELS: Record<DesktopInstallKind, string> = {
+  nsis: 'Windows 安装版',
+  portable: 'Windows 便携版',
+  dev: '开发模式',
+};
+
+const DEFAULT_SWITCHBOARD_RELEASES_URL = 'https://github.com/Grey1ng/switchboard/releases';
 
 function sanitizeErrorText(input: string | undefined): string | undefined {
   if (!input) return undefined;
@@ -583,6 +595,8 @@ export function CliSettingsView() {
   const [expandedIds, setExpandedIds] = React.useState<Set<CliProviderId>>(() => new Set());
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
   const [desktopInfo, setDesktopInfo] = React.useState<DesktopAppInfo | null>(null);
+  const [updateState, setUpdateState] = React.useState<DesktopUpdateState | null>(null);
+  const [updateActionBusy, setUpdateActionBusy] = React.useState(false);
   const [installSpecs, setInstallSpecs] = React.useState<Record<string, ProviderInstallSpec>>({});
   const [installJobs, setInstallJobs] = React.useState<Record<string, ProviderInstallJob>>({});
   const installTimersRef = React.useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
@@ -598,10 +612,97 @@ export function CliSettingsView() {
         if (!cancelled) setDesktopInfo(info);
       })
       .catch(() => undefined);
+    const updater = desktop.updater;
+    let unsubscribe: (() => void) | undefined;
+    if (updater) {
+      void updater
+        .getState()
+        .then((initial) => {
+          if (!cancelled) setUpdateState(initial);
+        })
+        .catch(() => undefined);
+      unsubscribe = updater.onStateChange((next) => {
+        if (!cancelled) setUpdateState(next);
+      });
+    }
     return () => {
       cancelled = true;
+      unsubscribe?.();
     };
   }, []);
+
+  const handleManualCheckUpdate = React.useCallback(async () => {
+    const updater = getDesktopBridge()?.updater;
+    if (!updater) return;
+    setUpdateActionBusy(true);
+    try {
+      const next = await updater.check({ manual: true });
+      setUpdateState(next);
+    } catch (err) {
+      notify('error', `检查更新失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdateActionBusy(false);
+    }
+  }, [notify]);
+
+  const handleToggleAutoCheckUpdate = React.useCallback(async () => {
+    const updater = getDesktopBridge()?.updater;
+    if (!updater || !updateState) return;
+    setUpdateActionBusy(true);
+    try {
+      const next = await updater.setAutoCheck(!updateState.autoCheckEnabled);
+      setUpdateState(next);
+    } catch (err) {
+      notify('error', `保存自动检查设置失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdateActionBusy(false);
+    }
+  }, [notify, updateState]);
+
+  const handleSettingsStartDownload = React.useCallback(async () => {
+    const updater = getDesktopBridge()?.updater;
+    if (!updater) return;
+    setUpdateActionBusy(true);
+    try {
+      const next = await updater.download();
+      setUpdateState(next);
+    } catch (err) {
+      notify('error', `下载更新失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdateActionBusy(false);
+    }
+  }, [notify]);
+
+  const handleSettingsInstallAndRestart = React.useCallback(async () => {
+    const updater = getDesktopBridge()?.updater;
+    if (!updater) return;
+    setUpdateActionBusy(true);
+    try {
+      const result = await updater.installAndRestart();
+      if (!result.ok && result.error) {
+        notify('error', `启动更新安装失败：${result.error}`);
+      }
+    } catch (err) {
+      notify('error', `启动更新安装失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdateActionBusy(false);
+    }
+  }, [notify]);
+
+  const handleSettingsClearSkipped = React.useCallback(async () => {
+    const updater = getDesktopBridge()?.updater;
+    if (!updater) return;
+    setUpdateActionBusy(true);
+    try {
+      const next = await updater.skipVersion('');
+      setUpdateState(next);
+      notify('success', '已取消跳过该版本');
+    } catch (err) {
+      notify('error', `取消跳过版本失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setUpdateActionBusy(false);
+    }
+  }, [notify]);
 
   // 外部集成与凭据安全（GitHub & Linear）
   const [integrationStatus, setIntegrationStatus] = React.useState<IntegrationStatus | null>(null);
@@ -1425,6 +1526,186 @@ export function CliSettingsView() {
               </CardContent>
             </Card>
           </section>
+
+          {isDesktopApp() && getDesktopBridge()?.updater && (
+            <section className="flex flex-col gap-2" data-testid="settings-app-update-section">
+              <Card data-testid="settings-app-update-card">
+                <CardContent className="flex flex-col gap-2.5 px-3.5 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <ArrowDownToLine
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        应用版本与更新
+                      </span>
+                      <Badge variant="outline" className="font-mono tabular-nums">
+                        v{updateState?.currentVersion ?? desktopInfo?.version ?? '—'}
+                      </Badge>
+                      {updateState && (
+                        <Badge variant="secondary">
+                          {INSTALL_KIND_LABELS[updateState.installKind]}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={updateState?.autoCheckEnabled ?? true}
+                        aria-label="启动时自动检查更新"
+                        data-testid="settings-auto-check-toggle"
+                        disabled={updateActionBusy || !updateState}
+                        onClick={() => void handleToggleAutoCheckUpdate()}
+                        className={cn(
+                          'inline-flex h-7 items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+                          (updateState?.autoCheckEnabled ?? true)
+                            ? 'border-accent/40 bg-accent/15 text-foreground'
+                            : 'border-border bg-muted/40 text-muted-foreground',
+                        )}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'inline-block size-2.5 rounded-full transition-colors',
+                            (updateState?.autoCheckEnabled ?? true)
+                              ? 'bg-accent-text'
+                              : 'bg-muted-foreground/50',
+                          )}
+                        />
+                        启动时自动检查
+                      </button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={
+                          updateActionBusy ||
+                          updateState?.status === 'checking' ||
+                          updateState?.status === 'downloading' ||
+                          updateState?.status === 'verifying' ||
+                          updateState?.status === 'installing'
+                        }
+                        data-testid="settings-check-update-button"
+                        onClick={() => void handleManualCheckUpdate()}
+                      >
+                        {updateState?.status === 'checking' ? (
+                          <LoaderCircle className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RefreshCw aria-hidden="true" />
+                        )}
+                        检查更新
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      {updateState?.status === 'checking' && <span>正在检查 GitHub 最新版本…</span>}
+                      {updateState?.status === 'up-to-date' && (
+                        <span className="text-foreground">已是最新版本</span>
+                      )}
+                      {updateState?.status === 'available' && (
+                        <span className="font-medium text-foreground">
+                          发现新版本 {updateState.latestVersion ? `v${updateState.latestVersion}` : ''}
+                        </span>
+                      )}
+                      {updateState?.status === 'downloading' && (
+                        <span className="font-mono tabular-nums text-foreground">
+                          正在下载 {updateState.latestVersion ? `v${updateState.latestVersion}` : ''}（
+                          {Math.round(updateState.percent ?? 0)}%）
+                        </span>
+                      )}
+                      {updateState?.status === 'verifying' && (
+                        <span className="text-foreground">正在校验安装包 SHA-256…</span>
+                      )}
+                      {updateState?.status === 'ready' && (
+                        <span className="font-medium text-foreground">
+                          新版本 {updateState.latestVersion ? `v${updateState.latestVersion}` : ''} 已校验就绪
+                        </span>
+                      )}
+                      {updateState?.status === 'installing' && (
+                        <span className="text-foreground">正在应用更新并重启…</span>
+                      )}
+                      {updateState?.status === 'error' && (
+                        <span className="break-words text-destructive">
+                          {updateState.errorMessage ?? '检查更新失败，请稍后重试'}
+                        </span>
+                      )}
+                      {(!updateState || updateState.status === 'idle') && (
+                        <span>
+                          {updateState?.skippedVersion
+                            ? `已跳过版本 v${updateState.skippedVersion}`
+                            : '尚未执行手动检查'}
+                        </span>
+                      )}
+                      {updateState?.checkedAt && (
+                        <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                          上次检查：{formatDateTime(updateState.checkedAt)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {updateState?.status === 'available' && updateState.installKind === 'nsis' && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={updateActionBusy}
+                          data-testid="settings-update-now-button"
+                          onClick={() => void handleSettingsStartDownload()}
+                        >
+                          立即更新
+                        </Button>
+                      )}
+                      {updateState?.status === 'available' && updateState.installKind !== 'nsis' && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          data-testid="settings-open-release-button"
+                          onClick={() =>
+                            void getDesktopBridge()?.openExternal(
+                              updateState.releaseUrl ?? DEFAULT_SWITCHBOARD_RELEASES_URL,
+                            )
+                          }
+                        >
+                          <ExternalLink className="size-3" aria-hidden="true" />
+                          前往下载
+                        </Button>
+                      )}
+                      {updateState?.status === 'ready' && updateState.installKind === 'nsis' && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={updateActionBusy}
+                          data-testid="settings-install-restart-button"
+                          onClick={() => void handleSettingsInstallAndRestart()}
+                        >
+                          立即重启并安装
+                        </Button>
+                      )}
+                      {updateState?.skippedVersion && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={updateActionBusy}
+                          data-testid="settings-clear-skip-button"
+                          onClick={() => void handleSettingsClearSkipped()}
+                        >
+                          取消跳过
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </section>
+          )}
 
           <section className="flex flex-col gap-2" data-testid="settings-advanced-section">
             <button

@@ -15,6 +15,48 @@ export interface DesktopAppInfo {
   isPackaged: boolean;
 }
 
+export type DesktopInstallKind = 'nsis' | 'portable' | 'dev';
+
+export type DesktopUpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'installing'
+  | 'error';
+
+export interface DesktopUpdateState {
+  status: DesktopUpdateStatus;
+  currentVersion: string;
+  installKind: DesktopInstallKind;
+  autoCheckEnabled: boolean;
+  skippedVersion?: string;
+  latestVersion?: string;
+  releaseUrl?: string;
+  releaseNotes?: string;
+  assetName?: string;
+  assetSizeBytes?: number;
+  downloadedBytes?: number;
+  percent?: number;
+  downloadedFilePath?: string;
+  errorMessage?: string;
+  checkedAt?: string;
+}
+
+export interface DesktopUpdaterBridge {
+  getState(): Promise<DesktopUpdateState>;
+  check(options?: { manual?: boolean }): Promise<DesktopUpdateState>;
+  download(): Promise<DesktopUpdateState>;
+  cancelDownload(): Promise<DesktopUpdateState>;
+  installAndRestart(): Promise<{ ok: boolean; error?: string }>;
+  skipVersion(version: string): Promise<DesktopUpdateState>;
+  setAutoCheck(enabled: boolean): Promise<DesktopUpdateState>;
+  onStateChange(listener: (state: DesktopUpdateState) => void): () => void;
+}
+
 export interface SwitchboardDesktopBridge {
   readonly isDesktop: true;
   readonly platform: string;
@@ -29,6 +71,7 @@ export interface SwitchboardDesktopBridge {
     isMaximized(): Promise<boolean>;
     onMaximizedChange(listener: (maximized: boolean) => void): () => void;
   };
+  updater?: DesktopUpdaterBridge;
 }
 
 declare global {

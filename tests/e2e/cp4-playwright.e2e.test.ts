@@ -96,11 +96,13 @@ async function assertFreshWebBuild(): Promise<void> {
     'settings-advanced-section',
     'issue-pr-view',
     'floating-tool-rail',
-    'sidebar-project-all',
+    'sidebar-project-tree',
     'coordinator-caption',
     'coordinator-model-picker-trigger',
     'brand-mark',
     'desktop-window-controls',
+    'desktop-update-card',
+    'settings-app-update-card',
   ]) {
     if (!combined.includes(marker)) {
       throw new Error(
@@ -947,8 +949,10 @@ describe('CP-4 Playwright 真浏览器端到端回归（真实服务端 + 真实
     await page.getByTestId('sidebar-new-run').waitFor({ state: 'visible' });
     await page.getByTestId('floating-tool-rail').waitFor({ state: 'visible' });
     expect(await page.getByText('尚未选择对话').isVisible()).toBe(true);
-    expect(await page.getByTestId('sidebar-project-all').textContent()).toBe('全部');
-    expect(await page.getByText('还没有对话，从一个小目标开始吧').isVisible()).toBe(true);
+    expect(await page.getByTestId('sidebar-project-tree').isVisible()).toBe(true);
+    expect(await page.getByTestId('fleet-project-p-cn').isVisible()).toBe(true);
+    expect((await page.getByTestId('fleet-project-p-cn').textContent()) ?? '').toContain(PROJECT_NAME);
+    expect(await page.getByText('暂无对话，点击 + 新建').isVisible()).toBe(true);
     const headerBox = await page.locator('header').boundingBox();
     expect(headerBox?.height ?? 999).toBeLessThanOrEqual(48);
     const railButtons = await page
@@ -3315,4 +3319,528 @@ describe('CP-4 Playwright 真浏览器端到端回归（真实服务端 + 真实
       await closeHttpServer(mockHttpServer);
     }
   }, 115_000);
+
+  it('TASK-024 项目文件夹树 + 极简对齐对话列表：折叠/展开、左竖条选中、相对时间右缘齐平与「再显示 N 项」暗亮实拍', async () => {
+    await assertFreshWebBuild();
+    const executablePath = resolveBrowserExecutable();
+    const baseDir = await makeTempDir('sb-task024-sidebar-e2e-中文');
+    const dbPath = path.join(baseDir, 'db', 'events.sqlite');
+    const memoryRootDir = path.join(baseDir, 'memory');
+    const worktreeRoot = path.join(baseDir, 'wt');
+    const cacheDir = path.join(baseDir, 'cache');
+    const secretStore = new LocalSecretStore({
+      filePath: path.join(baseDir, 'secrets', 'credentials.dpapi.json'),
+    });
+
+    const repoDirs = ['仓库A-switchboard', '仓库B-order-service', '仓库C-collab'].map((name) =>
+      path.join(baseDir, name),
+    );
+    for (const dir of repoDirs) {
+      await fs.mkdir(dir, { recursive: true });
+      await runGit(['init', '-b', 'main'], { cwd: dir });
+      await runGit(['config', 'user.email', 'task024@switchboard.local'], { cwd: dir });
+      await runGit(['config', 'user.name', 'TASK-024 E2E'], { cwd: dir });
+      await runGit(['config', 'core.autocrlf', 'false'], { cwd: dir });
+      await fs.writeFile(path.join(dir, 'README.md'), '# sidebar tree fixture\n', 'utf8');
+      await runGit(['add', '.'], { cwd: dir });
+      await runGit(['commit', '-m', 'chore: init fixture'], { cwd: dir });
+    }
+
+    try {
+      const staticInfo = await startStaticServer(DIST_DIR);
+      staticServer = staticInfo.server;
+      const webOrigin = staticInfo.origin;
+
+      server = await createSwitchboardServer({
+        dbPath,
+        port: 0,
+        token: SERVER_TOKEN,
+        memoryRootDir,
+        worktreeRoot,
+        cacheDir,
+        secretStore,
+        enablePrPolling: false,
+        enableLeaderboardAutoSync: false,
+        extraAllowedOrigins: [webOrigin],
+        providerProber: async () => providerHealthList(),
+      });
+      const serverInstance = server;
+
+      const sendCommand = async (type: string, payload: Record<string, unknown>) => {
+        const res = await fetch(`${serverInstance.baseUrl}/api/commands`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${serverInstance.token}`,
+            Origin: serverInstance.baseUrl,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ type, payload }),
+        });
+        const text = await res.text();
+        expect(res.status, text).toBe(200);
+        return text;
+      };
+
+      const projectDefs = [
+        { id: 'p-tree-a', name: 'switchboard-demo', repoPath: repoDirs[0]!, count: 7 },
+        { id: 'p-tree-b', name: 'order-service', repoPath: repoDirs[1]!, count: 2 },
+        { id: 'p-tree-c', name: 'agent-workbench', repoPath: repoDirs[2]!, count: 2 },
+      ];
+      for (const def of projectDefs) {
+        await sendCommand('project.create', {
+          id: def.id,
+          name: def.name,
+          repoPath: def.repoPath,
+          defaultBaseBranch: 'main',
+          verifyCommands: [],
+          availableProviders: ['agy'],
+          roleBindings: {},
+          syncMemoryToRepo: false,
+          permissionMode: 'GRADED',
+          commandWhitelist: [],
+          maxReviewRejects: 2,
+          maxConsecutiveErrors: 3,
+          maxProcessCrashes: 2,
+          silentTimeoutMinutes: 10,
+          maxClarificationRounds: 3,
+        });
+      }
+
+      const titlesA = [
+        '历史归档：v0.1.0 开源首发收尾',
+        'Worktree 隔离与并发分支锁优化',
+        '补全集成测试与断线重连回归用例',
+        '左栏项目文件夹树交互设计定稿',
+        '任务卡状态机重构与熔断恢复',
+        '订单超时自动取消与库存释放',
+        '为退款服务新增幂等重试机制',
+      ];
+      for (let i = 0; i < titlesA.length; i += 1) {
+        await sendCommand('run.create', {
+          projectId: 'p-tree-a',
+          title: titlesA[i],
+          goal: titlesA[i],
+          mode: 'single',
+        });
+      }
+      for (const [pid, titles] of [
+        ['p-tree-b', ['订单超时关闭消费者排查', '库存扣减幂等键治理']],
+        ['p-tree-c', ['多 Agent 协同共享记忆热镜像', '桌面端托盘与窗口状态持久化']],
+      ] as const) {
+        for (const title of titles) {
+          await sendCommand('run.create', {
+            projectId: pid,
+            title,
+            goal: title,
+            mode: 'single',
+          });
+        }
+      }
+
+      browser = await chromium.launch({ executablePath, headless: true });
+      context = await browser.newContext({
+        viewport: { width: 1600, height: 1000 },
+        colorScheme: 'dark',
+        locale: 'zh-CN',
+      });
+      page = await context.newPage();
+      const pageInstance = page;
+      await pageInstance.goto(
+        `${webOrigin}/?serverUrl=${encodeURIComponent(serverInstance.baseUrl)}&token=${encodeURIComponent(SERVER_TOKEN)}`,
+        { waitUntil: 'domcontentloaded' },
+      );
+      await pageInstance.getByTestId('sidebar-project-tree').waitFor({ state: 'visible' });
+      await pageInstance.getByTestId('fleet-project-p-tree-c').waitFor({ state: 'visible' });
+      await waitFor(
+        async () =>
+          (await pageInstance.locator('[data-testid^="fleet-project-"]').count()) === 3,
+        15_000,
+        '三个未归档项目全部渲染为项目树行',
+      );
+
+      expect(await pageInstance.getByTestId('sidebar-project-all').count()).toBe(0);
+      expect(await pageInstance.locator('[data-testid^="fleet-group-"]').count()).toBe(0);
+
+      // 折叠项目 B（点击文件夹行），再选中项目 A 的一条对话（不在 B 内，B 保持折叠）
+      await pageInstance.getByTestId('fleet-project-p-tree-b').click();
+      await pageInstance.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="fleet-project-p-tree-b"]')
+            ?.getAttribute('data-expanded') === 'false',
+      );
+
+      const sectionA = pageInstance.getByTestId('project-section-p-tree-a');
+      await pageInstance.getByTestId('project-show-more-p-tree-a').waitFor({ state: 'visible' });
+
+      // 初始自动选中的老对话若在第 6 条之后，会自动展开保证可见；改选前 5 条内的对话后恢复默认 5 条折叠
+      const firstRunInA = sectionA.locator('[data-testid^="fleet-run-"]').nth(1);
+      const firstRunId = await firstRunInA.getAttribute('data-testid');
+      await firstRunInA.click();
+      await pageInstance.getByTestId('coordinator-input').waitFor({ state: 'visible' });
+      await pageInstance.waitForFunction(
+        (testId) => document.querySelector(`[data-testid="${testId}"]`)?.getAttribute('data-selected') === 'true',
+        firstRunId,
+      );
+      await pageInstance.waitForFunction(() => {
+        const section = document.querySelector('[data-testid="project-section-p-tree-a"]');
+        const runs = section?.querySelectorAll('[data-testid^="fleet-run-"]') ?? [];
+        const btn = document.querySelector('[data-testid="project-show-more-p-tree-a"]');
+        return runs.length === 5 && Boolean(btn?.textContent?.includes('再显示 2 项'));
+      });
+
+      // 项目菜单 Hover 浮现与打开/关闭回归
+      await pageInstance.getByTestId('project-menu-button-p-tree-c').click();
+      await pageInstance.getByTestId('project-action-menu-p-tree-c').waitFor({ state: 'visible' });
+      await pageInstance.keyboard.press('Escape');
+      await pageInstance.waitForFunction(() => !document.querySelector('[data-testid="project-action-menu-p-tree-c"]'));
+
+      // 将鼠标移离侧栏并清除焦点，保证截图呈现默认相对时间（非 Hover ··· 态）
+      const resetSidebarPointerState = async () => {
+        await pageInstance.mouse.move(1200, 700);
+        await pageInstance.evaluate(() => {
+          (document.activeElement as HTMLElement | null)?.blur();
+        });
+        await pageInstance.waitForTimeout(250);
+        await waitFor(
+          async () => {
+            const openMenus = await pageInstance.locator('[role="menu"]').count();
+            const toasts = await pageInstance.locator('[role="status"]').count();
+            return openMenus === 0 && toasts === 0;
+          },
+          10_000,
+          '菜单与 Toast 均已关闭',
+        );
+      };
+
+      for (const theme of ['dark', 'light'] as const) {
+        await pageInstance.evaluate((t) => {
+          (document.querySelector(`[data-testid="theme-${t}"]`) as HTMLButtonElement | null)?.click();
+        }, theme);
+        await pageInstance.waitForFunction(
+          (expected) => document.documentElement.dataset.theme === expected,
+          theme,
+        );
+        await resetSidebarPointerState();
+
+        // 校验全部相对时间与菜单按钮右边缘绝对对齐
+        const alignment = await pageInstance.evaluate(() => {
+          const times = Array.from(
+            document.querySelectorAll('[data-testid^="run-relative-time-"]'),
+          ).map((el) => el.getBoundingClientRect().right);
+          const buttons = Array.from(
+            document.querySelectorAll('[data-testid^="run-menu-button-"]'),
+          )
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0;
+            })
+            .map((el) => el.getBoundingClientRect().right);
+          const selectedRow = document.querySelector('[data-testid^="fleet-run-"][data-selected="true"]');
+          return {
+            timeMin: Math.min(...times),
+            timeMax: Math.max(...times),
+            btnMin: Math.min(...buttons),
+            btnMax: Math.max(...buttons),
+            selectedVisible: Boolean(selectedRow),
+          };
+        });
+        expect(alignment.selectedVisible).toBe(true);
+        expect(alignment.timeMax - alignment.timeMin).toBeLessThanOrEqual(1);
+        expect(alignment.btnMax - alignment.btnMin).toBeLessThanOrEqual(1);
+        expect(Math.abs(alignment.timeMax - alignment.btnMax)).toBeLessThanOrEqual(1);
+
+        const shotPath = path.join(ASSETS_DIR, `task-024-sidebar-${theme}.png`);
+        await pageInstance.screenshot({ path: shotPath, type: 'png' });
+        expect(readPngSize(shotPath), `${theme} 项目树实拍必须为 1600×1000`).toEqual({
+          width: 1600,
+          height: 1000,
+        });
+      }
+    } finally {
+      // 模块级实例交由 afterEach 统一优雅关闭
+    }
+  }, 90_000);
+
+  it('TASK-025 桌面端自动更新 UI：左下温和更新卡片 + 设置页常驻版本与更新卡片 + 项目行全宽对齐暗亮实拍', async () => {
+    await assertFreshWebBuild();
+    const executablePath = resolveBrowserExecutable();
+    const baseDir = await makeTempDir('sb-task025-updater-e2e-中文');
+    const dbPath = path.join(baseDir, 'db', 'events.sqlite');
+    const memoryRootDir = path.join(baseDir, 'memory');
+    const worktreeRoot = path.join(baseDir, 'wt');
+    const cacheDir = path.join(baseDir, 'cache');
+    const secretStore = new LocalSecretStore({
+      filePath: path.join(baseDir, 'secrets', 'credentials.dpapi.json'),
+    });
+
+    const repoDirs = ['仓库A-switchboard', '仓库B-order-service'].map((name) =>
+      path.join(baseDir, name),
+    );
+    for (const dir of repoDirs) {
+      await fs.mkdir(dir, { recursive: true });
+      await runGit(['init', '-b', 'main'], { cwd: dir });
+      await runGit(['config', 'user.email', 'task025@switchboard.local'], { cwd: dir });
+      await runGit(['config', 'user.name', 'TASK-025 E2E'], { cwd: dir });
+      await runGit(['config', 'core.autocrlf', 'false'], { cwd: dir });
+      await fs.writeFile(path.join(dir, 'README.md'), '# updater e2e fixture\n', 'utf8');
+      await runGit(['add', '.'], { cwd: dir });
+      await runGit(['commit', '-m', 'chore: init fixture'], { cwd: dir });
+    }
+
+    try {
+      const staticInfo = await startStaticServer(DIST_DIR);
+      staticServer = staticInfo.server;
+      const webOrigin = staticInfo.origin;
+
+      server = await createSwitchboardServer({
+        dbPath,
+        port: 0,
+        token: SERVER_TOKEN,
+        memoryRootDir,
+        worktreeRoot,
+        cacheDir,
+        secretStore,
+        enablePrPolling: false,
+        enableLeaderboardAutoSync: false,
+        extraAllowedOrigins: [webOrigin],
+        providerProber: async () => providerHealthList(),
+      });
+      const serverInstance = server;
+
+      const sendCommand = async (type: string, payload: Record<string, unknown>) => {
+        const res = await fetch(`${serverInstance.baseUrl}/api/commands`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${serverInstance.token}`,
+            Origin: serverInstance.baseUrl,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ type, payload }),
+        });
+        const text = await res.text();
+        expect(res.status, text).toBe(200);
+        return text;
+      };
+
+      const projectDefs = [
+        { id: 'p-upd-a', name: 'switchboard-demo', repoPath: repoDirs[0]! },
+        { id: 'p-upd-b', name: 'order-service', repoPath: repoDirs[1]! },
+      ];
+      for (const def of projectDefs) {
+        await sendCommand('project.create', {
+          id: def.id,
+          name: def.name,
+          repoPath: def.repoPath,
+          defaultBaseBranch: 'main',
+          verifyCommands: [],
+          availableProviders: ['agy'],
+          roleBindings: {},
+          syncMemoryToRepo: false,
+          permissionMode: 'GRADED',
+          commandWhitelist: [],
+          maxReviewRejects: 2,
+          maxConsecutiveErrors: 3,
+          maxProcessCrashes: 2,
+          silentTimeoutMinutes: 10,
+          maxClarificationRounds: 3,
+        });
+      }
+
+      for (const [pid, titles] of [
+        ['p-upd-a', ['左侧栏项目行全宽高亮对齐微调', 'Electron 零依赖自动更新闭环']],
+        ['p-upd-b', ['订单超时自动取消与库存释放']],
+      ] as const) {
+        for (const title of titles) {
+          await sendCommand('run.create', {
+            projectId: pid,
+            title,
+            goal: title,
+            mode: 'single',
+          });
+        }
+      }
+
+      browser = await chromium.launch({ executablePath, headless: true });
+      context = await browser.newContext({
+        viewport: { width: 1600, height: 1000 },
+        colorScheme: 'dark',
+        locale: 'zh-CN',
+      });
+      page = await context.newPage();
+      const pageInstance = page;
+
+      await pageInstance.addInitScript(
+        ({ serverUrl, token }) => {
+          const listeners = new Set<(state: Record<string, unknown>) => void>();
+          let updateState: Record<string, unknown> = {
+            status: 'available',
+            currentVersion: '0.1.1',
+            installKind: 'nsis',
+            autoCheckEnabled: true,
+            latestVersion: '0.1.2',
+            releaseUrl: 'https://github.com/Grey1ng/switchboard/releases/tag/v0.1.2',
+            releaseNotes: '新增零依赖一键自动更新与 SHA-256 强制校验',
+            assetName: 'Switchboard.Setup.0.1.2.exe',
+            assetSizeBytes: 129 * 1024 * 1024,
+            checkedAt: new Date().toISOString(),
+          };
+          const emit = (next: Record<string, unknown>) => {
+            updateState = { ...next };
+            for (const fn of listeners) fn({ ...updateState });
+          };
+          (window as unknown as { switchboardDesktop?: unknown }).switchboardDesktop = {
+            isDesktop: true,
+            platform: 'win32',
+            getConnection: async () => ({ serverUrl, token }),
+            pickFolder: async () => ({ cancelled: true }),
+            openExternal: async () => true,
+            getAppInfo: async () => ({
+              version: '0.1.1',
+              platform: 'win32',
+              serverPort: Number(new URL(serverUrl).port || '4310'),
+              isPackaged: true,
+            }),
+            windowControls: {
+              minimize: async () => undefined,
+              toggleMaximize: async () => false,
+              close: async () => undefined,
+              isMaximized: async () => false,
+              onMaximizedChange: () => () => undefined,
+            },
+            updater: {
+              getState: async () => ({ ...updateState }),
+              check: async () => {
+                emit({ ...updateState, checkedAt: new Date().toISOString() });
+                return { ...updateState };
+              },
+              download: async () => {
+                emit({
+                  ...updateState,
+                  status: 'downloading',
+                  percent: 45,
+                  downloadedBytes: 58 * 1024 * 1024,
+                });
+                return { ...updateState };
+              },
+              cancelDownload: async () => {
+                emit({
+                  ...updateState,
+                  status: 'available',
+                  percent: undefined,
+                  downloadedBytes: undefined,
+                });
+                return { ...updateState };
+              },
+              installAndRestart: async () => ({ ok: true }),
+              skipVersion: async (version: string) => {
+                emit({
+                  ...updateState,
+                  skippedVersion: version || undefined,
+                  status: version ? 'idle' : 'available',
+                });
+                return { ...updateState };
+              },
+              setAutoCheck: async (enabled: boolean) => {
+                emit({ ...updateState, autoCheckEnabled: Boolean(enabled) });
+                return { ...updateState };
+              },
+              onStateChange: (fn: (state: Record<string, unknown>) => void) => {
+                listeners.add(fn);
+                return () => listeners.delete(fn);
+              },
+            },
+          };
+        },
+        { serverUrl: serverInstance.baseUrl, token: SERVER_TOKEN },
+      );
+
+      await pageInstance.goto(webOrigin, { waitUntil: 'domcontentloaded' });
+      await pageInstance.getByTestId('sidebar-project-tree').waitFor({ state: 'visible' });
+      await pageInstance.getByTestId('desktop-update-card').waitFor({ state: 'visible' });
+      await pageInstance.getByTestId('fleet-project-p-upd-a').waitFor({ state: 'visible' });
+
+      // 选中项目 A 下的第一条对话，确保项目 A 高亮且无断层
+      const firstRun = pageInstance
+        .getByTestId('project-section-p-upd-a')
+        .locator('[data-testid^="fleet-run-"]')
+        .first();
+      await firstRun.click();
+      await pageInstance.getByTestId('coordinator-input').waitFor({ state: 'visible' });
+
+      // 验证项目行外层高亮容器右缘与下方对话行按钮右缘 100% 全宽齐平
+      const fullWidthAlignment = await pageInstance.evaluate(() => {
+        const projBtn = document.querySelector('[data-testid="fleet-project-p-upd-a"]');
+        const projRow = projBtn?.parentElement;
+        const runBtn = document.querySelector(
+          '[data-testid="project-section-p-upd-a"] [data-testid^="fleet-run-"]',
+        );
+        const projRight = projRow?.getBoundingClientRect().right ?? -1;
+        const runRight = runBtn?.getBoundingClientRect().right ?? -2;
+        return { projRight, runRight, diff: Math.abs(projRight - runRight) };
+      });
+      expect(fullWidthAlignment.projRight).toBeGreaterThan(0);
+      expect(fullWidthAlignment.diff).toBeLessThanOrEqual(1);
+
+      const resetPointer = async () => {
+        await pageInstance.mouse.move(1200, 700);
+        await pageInstance.evaluate(() => {
+          (document.activeElement as HTMLElement | null)?.blur();
+        });
+        await pageInstance.waitForTimeout(250);
+      };
+
+      for (const theme of ['dark', 'light'] as const) {
+        await pageInstance.evaluate((t) => {
+          (document.querySelector(`[data-testid="theme-${t}"]`) as HTMLButtonElement | null)?.click();
+        }, theme);
+        await pageInstance.waitForFunction(
+          (expected) => document.documentElement.dataset.theme === expected,
+          theme,
+        );
+        await resetPointer();
+
+        const cardText = (await pageInstance.getByTestId('desktop-update-card').textContent()) ?? '';
+        expect(cardText).toContain('发现新版本 v0.1.2');
+        expect(cardText).toContain('立即更新');
+
+        const shotPath = path.join(ASSETS_DIR, `task-025-update-card-${theme}.png`);
+        await pageInstance.screenshot({ path: shotPath, type: 'png' });
+        expect(readPngSize(shotPath), `${theme} 更新卡片实拍必须为 1600×1000`).toEqual({
+          width: 1600,
+          height: 1000,
+        });
+      }
+
+      // 交互回归：立即更新 → 下载进度态 → 取消 → 设置页常驻卡片可见
+      await pageInstance.getByTestId('update-now-button').click();
+      await pageInstance.waitForFunction(() => {
+        const text = document.querySelector('[data-testid="desktop-update-card"]')?.textContent ?? '';
+        return text.includes('正在下载更新') && text.includes('45%');
+      });
+      await pageInstance.getByTestId('update-cancel-button').click();
+      await pageInstance.getByTestId('update-now-button').waitFor({ state: 'visible' });
+
+      await pageInstance.getByTestId('scope-view-settings').click();
+      const settingsCard = pageInstance.getByTestId('settings-app-update-card');
+      await settingsCard.waitFor({ state: 'visible' });
+      const settingsText = (await settingsCard.textContent()) ?? '';
+      expect(settingsText).toContain('v0.1.1');
+      expect(settingsText).toContain('Windows 安装版');
+      expect(settingsText).toContain('发现新版本 v0.1.2');
+
+      const autoToggle = pageInstance.getByTestId('settings-auto-check-toggle');
+      expect(await autoToggle.getAttribute('aria-checked')).toBe('true');
+      await autoToggle.click();
+      await pageInstance.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="settings-auto-check-toggle"]')
+            ?.getAttribute('aria-checked') === 'false',
+      );
+      await pageInstance.getByTestId('settings-check-update-button').click();
+    } finally {
+      // 模块级实例交由 afterEach 统一优雅关闭
+    }
+  }, 90_000);
 });

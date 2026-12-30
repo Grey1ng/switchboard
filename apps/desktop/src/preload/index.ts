@@ -4,6 +4,7 @@ import {
   type DesktopAppInfo,
   type DesktopConnectionInfo,
   type DesktopPickFolderResult,
+  type DesktopUpdateState,
   type SwitchboardDesktopBridge,
 } from '../shared/bridge-types.js';
 
@@ -53,6 +54,53 @@ const bridge: SwitchboardDesktopBridge = {
       ipcRenderer.on(IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED, handler);
       return () => {
         ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED, handler);
+      };
+    },
+  },
+  updater: {
+    getState(): Promise<DesktopUpdateState> {
+      return ipcRenderer.invoke(IPC_CHANNELS.UPDATER_GET_STATE) as Promise<DesktopUpdateState>;
+    },
+    check(options?: { manual?: boolean }): Promise<DesktopUpdateState> {
+      return ipcRenderer.invoke(IPC_CHANNELS.UPDATER_CHECK, {
+        manual: Boolean(options?.manual),
+      }) as Promise<DesktopUpdateState>;
+    },
+    download(): Promise<DesktopUpdateState> {
+      return ipcRenderer.invoke(IPC_CHANNELS.UPDATER_DOWNLOAD) as Promise<DesktopUpdateState>;
+    },
+    cancelDownload(): Promise<DesktopUpdateState> {
+      return ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATER_CANCEL_DOWNLOAD,
+      ) as Promise<DesktopUpdateState>;
+    },
+    installAndRestart(): Promise<{ ok: boolean; error?: string }> {
+      return ipcRenderer.invoke(IPC_CHANNELS.UPDATER_INSTALL_AND_RESTART) as Promise<{
+        ok: boolean;
+        error?: string;
+      }>;
+    },
+    skipVersion(version: string): Promise<DesktopUpdateState> {
+      return ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATER_SKIP_VERSION,
+        typeof version === 'string' ? version : '',
+      ) as Promise<DesktopUpdateState>;
+    },
+    setAutoCheck(enabled: boolean): Promise<DesktopUpdateState> {
+      return ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATER_SET_AUTO_CHECK,
+        Boolean(enabled),
+      ) as Promise<DesktopUpdateState>;
+    },
+    onStateChange(listener: (state: DesktopUpdateState) => void): () => void {
+      const handler = (_event: IpcRendererEvent, nextState: unknown) => {
+        if (nextState && typeof nextState === 'object') {
+          listener(nextState as DesktopUpdateState);
+        }
+      };
+      ipcRenderer.on(IPC_CHANNELS.UPDATER_STATE_CHANGED, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.UPDATER_STATE_CHANGED, handler);
       };
     },
   },
